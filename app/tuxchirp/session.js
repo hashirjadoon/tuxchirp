@@ -31,7 +31,7 @@ function createSession({ engine, worker, notify, approve }) {
       return finish(
         signal,
         "Failed",
-        "No exact command. Try “battery status”.",
+        "No match for “" + text + "”. Try typing the command.",
       );
     if (intent.kind === "cancel") return stop();
     if (!readOnly(intent)) {

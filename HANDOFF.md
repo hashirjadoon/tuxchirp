@@ -2,13 +2,19 @@
 
 Based on 0330311. Reviewed research commit 0fb2bd1 and applied only all-candidates.patch after a clean applicability check. The microphone and local timeout work adapts [Opensky PR 187](https://github.com/saadkamal/opensky/pull/187), MIT, Saad Kamal and Opensky contributors. Display recovery follows the independent research candidate. Preserve LICENSE. The original Fedora alpha was unavailable during Milestone 2.
 
+## English Fedora trial · 17 December 2026
+
+The compact bar supersedes the multilingual setup window for this trial. Start the current TuxChirp build, select **Speak**, say “Open Calculator” and choose **Allow once** in the separate dialog. Typing the same words and pressing Enter uses the same approval path. Stop or Escape cancels the turn. The sliders button opens calibration, an action-free recognition test and advanced settings. The English model is included. No setup or network is required. Other language packs remain in source for later use.
+
+The small bar is 414 × 84 logical pixels including margins. The smoke test verified compact and expanded layouts and routed Calculator to the installed GNOME desktop entry with the actual launch intercepted. A live user approval and physical recognition outcome have not been verified by the automated checks. See [the English results](SPEECH-BENCHMARK.md).
+
 ## Milestone 3 · 17 December 2026
 
 Branched from 78fca67. The original alpha is present locally at development (b529667, eleven commits ahead of local main). Preserve it separately. The six launch languages share the existing native command engine and mandatory change review. See test/language-packs.test.js for the six demonstrated commands through simulated drivers. Existing Urdu, Roman Urdu and Hindi routes are retained.
 
 The speech settings, model catalog and diagnostic modes are in app/tuxchirp. Preferences are validated in the main process. Stop invalidates pending recognition before a model swap. The isolated Electron smoke verified Spanish selection, profile change, calibration, import/removal, cancellation and fake audio. Only the simulated Wayland smoke subprocess uses the original Fedora alpha's X11 fix. Existing desktop and workflow entry points remain separate.
 
-Use [feature/speech-performance](https://github.com/hashirjadoon/tuxchirp/tree/feature/speech-performance) for further work. Fresh installs select English, Tiny English Q5 and Fast. Existing Base Q5 installations can reuse the verified model. Switching to another language from English-only weights selects multilingual Base Q5. Confirm or change the model in Setup before downloading. Speech and typed commands need no account or key. Recognition is experimental.
+Use [feature/speech-performance](https://github.com/hashirjadoon/tuxchirp/tree/feature/speech-performance) for further work. The original multilingual development build offered language and model selection. The later English trial ships with Tiny English Q5 and Fast. Speech and typed commands need no account or key. Recognition is experimental.
 
 Start physical testing in the [Fedora checklist](FEDORA-ACCEPTANCE.md) with **Test recognition**. This mode displays the transcript, intent and estimated response time without approval or execution. For regular commands the trusted native review is still mandatory for changes. Escape or Stop cancels the turn. Use the visible Stop button even if spoken cancellation is missed. Unverified GNOME keyboard automation stays disabled.
 

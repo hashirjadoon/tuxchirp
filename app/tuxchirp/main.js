@@ -1,4 +1,11 @@
-const { app, BrowserWindow, ipcMain, dialog, session } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  dialog,
+  session,
+  screen,
+} = require("electron");
 const fs = require("node:fs");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -15,18 +22,21 @@ let prefs;
 try {
   prefs = preferences(JSON.parse(fs.readFileSync(config, "utf8")));
 } catch {}
-prefs ??= {
-  model: fs.existsSync(join(folder, "base-q5_1.bin"))
-    ? "base-q5_1"
-    : "tiny.en-q5_1",
+const assets = app.isPackaged
+  ? process.resourcesPath
+  : join(__dirname, "../../dist/speech");
+const english = "tiny.en-q5_1";
+// Ignore legacy language choices for this English build, without deleting installed files.
+prefs = {
   language: "en",
-  profile: "fast",
+  model: prefs?.model === "tiny.en" ? "tiny.en" : english,
+  profile: prefs?.profile ?? "fast",
 };
-let model = join(folder, prefs.model + ".bin");
-const binary = join(
-  app.isPackaged ? process.resourcesPath : join(__dirname, "../../dist/speech"),
-  "tuxchirp-speech",
-);
+function modelPath(id) {
+  return join(id === english ? assets : folder, id + ".bin");
+}
+let model = modelPath(prefs.model);
+const binary = join(assets, "tuxchirp-speech");
 const worker = new SpeechWorker(binary, model, prefs.profile);
 let bar,
   mic,
@@ -116,11 +126,17 @@ ipcMain.handle("setup", async (event, selection) => {
   if (!allowed(event)) return;
   if (selection !== undefined) {
     const next = preferences(selection);
-    if (!next || operation) return;
+    if (
+      !next ||
+      operation ||
+      next.language !== "en" ||
+      ![english, "tiny.en"].includes(next.model)
+    )
+      return;
     stop();
     worker.close();
     prefs = next;
-    model = worker.model = join(folder, prefs.model + ".bin");
+    model = worker.model = modelPath(prefs.model);
     worker.profile = prefs.profile;
     try {
       fs.writeFileSync(config, JSON.stringify(prefs), { mode: 0o600 });
@@ -139,6 +155,7 @@ ipcMain.handle("model", async (event, action) => {
   if (
     !allowed(event) ||
     operation ||
+    prefs.model === english ||
     !["install", "import", "remove"].includes(action)
   )
     return false;
@@ -267,6 +284,29 @@ ipcMain.on("audio", (event, id, block) => {
   else if (block === "failed") mic.fail();
   else mic.push(block);
 });
+const width = 414,
+  compactHeight = 84;
+ipcMain.on("panel", (event, mode) => {
+  if (!allowed(event) || !["compact", "status", "settings"].includes(mode))
+    return;
+  const bounds = bar.getBounds();
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const height = Math.min(
+    area.height,
+    mode === "compact" ? compactHeight : mode === "status" ? 156 : 474,
+  );
+  const y = Math.max(
+    area.y,
+    Math.min(bounds.y + bounds.height - height, area.y + area.height - height),
+  );
+  bar.setBounds({ ...bounds, y, height });
+});
+ipcMain.on("close-bar", (event) => {
+  if (allowed(event)) {
+    stop();
+    bar.close();
+  }
+});
 app.whenReady().then(() => {
   const local = session.defaultSession;
   local.setPermissionRequestHandler((contents, permission, callback, details) =>
@@ -289,14 +329,20 @@ app.whenReady().then(() => {
     { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
     (_, done) => done({ cancel: true }),
   );
+  const area = screen.getPrimaryDisplay().workArea;
   bar = new BrowserWindow({
-    width: 510,
-    height: 680,
-    minWidth: 420,
-    minHeight: 260,
+    width,
+    height: compactHeight,
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: area.y + area.height - compactHeight - 38,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
     alwaysOnTop: true,
     autoHideMenuBar: true,
-    backgroundColor: "#112325",
+    backgroundColor: "#00000000",
     webPreferences: {
       sandbox: true,
       contextIsolation: true,

@@ -80,6 +80,18 @@ async function build() {
       fs.readFileSync(join(source, file)),
     );
   copy("LICENSE", join(runtime, "resources/LICENSE"));
+  const { verified, models } = require("../app/tuxchirp/model");
+  const english = "tiny.en-q5_1";
+  const bundled = join(runtime, "resources", english + ".bin");
+  copy(join("dist/speech", english + ".bin"), bundled);
+  assert.ok(
+    await verified(bundled, models.get(english)),
+    "Incorrect bundled English weights",
+  );
+  copy(
+    join(pack, "WHISPER-MODEL-LICENSE"),
+    join(runtime, "resources/WHISPER-MODEL-LICENSE"),
+  );
   copy(
     "dist/speech/WHISPER-LICENSE",
     join(runtime, "resources/WHISPER-LICENSE"),

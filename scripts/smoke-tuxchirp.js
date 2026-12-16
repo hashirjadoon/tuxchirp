@@ -20,9 +20,10 @@ dialog.showOpenDialog = async () => ({
   filePaths: model ? [model] : [],
 });
 let reviewed = 0;
+let simulateApproval = false;
 dialog.showMessageBox = async () => {
   reviewed++;
-  return { response: 0 };
+  return { response: simulateApproval ? 1 : 0 };
 };
 setTimeout(() => app.exit(1), 20000).unref();
 app.once("browser-window-created", (_, win) => {
@@ -41,6 +42,15 @@ app.once("browser-window-created", (_, win) => {
     try {
       assert.equal(BrowserWindow.getAllWindows().length, 1);
       await until('document.querySelector("#model").textContent.length>0');
+      assert.ok(await run('innerHeight<100&&el("drawer").hidden'));
+      if (process.env.TUXCHIRP_SMOKE_IMAGE) {
+        await wait(180);
+        require("node:fs").writeFileSync(
+          process.env.TUXCHIRP_SMOKE_IMAGE,
+          (await win.webContents.capturePage()).toPNG(),
+          { flag: "wx" },
+        );
+      }
       await run(
         'el("text").value="بیٹری کتنی ہے؟"; document.querySelector("form").requestSubmit()',
       );
@@ -49,14 +59,16 @@ app.once("browser-window-created", (_, win) => {
       await until('el("state").textContent==="Cancelled"');
       assert.equal(reviewed, 1);
       assert.deepEqual(calls, ["/usr/bin/upower"]);
-      await run('el("language").value="es";el("language").onchange()');
-      await until(
-        'Array.from(el("variant").options).find(o=>o.value==="tiny.en").disabled',
-      );
-      await run('el("variant").value="tiny-q5_1";el("variant").onchange()');
-      await until(
-        '(async()=> (await chirp.setup()).prefs.model==="tiny-q5_1")()',
-      );
+      assert.equal(await run('el("variant").value'), "tiny.en-q5_1");
+      assert.equal(await run('chirp.model("remove")'), false);
+      await run('el("settings").click()');
+      await until('innerHeight>400&&!el("drawer").hidden');
+      if (model) {
+        await run('el("variant").value="tiny.en";el("variant").onchange()');
+        await until(
+          '(async()=> (await chirp.setup()).prefs.model==="tiny.en")()',
+        );
+      }
       await run('el("profile").value="eco";el("profile").onchange()');
       await until('(async()=> (await chirp.setup()).prefs.profile==="eco")()');
       await run('el("calibration").open=true;el("calibrate").click()');
@@ -69,7 +81,7 @@ app.once("browser-window-created", (_, win) => {
         );
         // A real worker receives only generated PCM. Preview must never enter review.
         await run(`(async()=>{
-          const id=await chirp.listen("es","preview");
+          const id=await chirp.listen("en","preview");
           if(id===undefined)throw Error("Preview failed to start");
           chirp.audio(id,"ready");
           for(let i=0;i<70;i++){
@@ -92,10 +104,21 @@ app.once("browser-window-created", (_, win) => {
         );
         console.log("PASS verified model import and removal");
       }
+      await run('el("settings").click()');
+      await until('innerHeight<180&&el("drawer").hidden');
       await run('el("test").click()');
       await until('el("message").textContent.includes("detected sound")');
       await run('el("test").click();el("stop").click()');
       await until('el("state").textContent==="Cancelled"&&!stream&&!context');
+      if (process.env.TUXCHIRP_SMOKE_CALCULATOR) {
+        simulateApproval = true;
+        await run('chirp.command("open calculator")');
+        await until(
+          'el("message").textContent.includes("org.gnome.Calculator")',
+        );
+        assert.deepEqual(calls, ["/usr/bin/upower", "/usr/bin/gio"]);
+        console.log("PASS installed Calculator dispatch intercepted");
+      }
       console.log(
         "PASS TuxChirp setup, Urdu query, cancelled approval, synthetic PCM and Stop",
       );

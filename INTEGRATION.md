@@ -24,10 +24,12 @@ cmake -S packaging/tuxchirp -B ../tuxchirp-worker -DCMAKE_BUILD_TYPE=Release
 cmake --build ../tuxchirp-worker -j3 --target tuxchirp-speech
 mkdir -p dist/speech
 cp ../tuxchirp-worker/tuxchirp-speech ../tuxchirp-worker/WHISPER-LICENSE dist/speech/
+curl -fL https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin -o dist/speech/tiny.en-q5_1.bin
+echo "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b  dist/speech/tiny.en-q5_1.bin" | sha256sum -c -
 node scripts/start.js app/tuxchirp/main.js
 ```
 
-The native build pins whisper.cpp v1.8.2 by SHA-256. The tested build uses AVX2, FMA, BMI2 and F16C. Keep CPU compatibility checks in the Fedora test plan. Setup offers optional Whisper model downloads from 32 to 148 MB. Both download and file import require the [pinned SHA-256](app/tuxchirp/model.js). The installed file lives in Electron userData under the selected catalog ID with a .bin suffix. The local speech.json stores only language, profile and model ID. Remove it from Setup. The worker uses private pipes and unloads after two idle minutes.
+The native build pins whisper.cpp v1.8.2 by SHA-256. The tested build uses AVX2, FMA, BMI2 and F16C. Keep CPU compatibility checks in the Fedora test plan. The English trial packages the 32,166,155-byte Tiny English Q5 weights with the [OpenAI model license](packaging/tuxchirp/WHISPER-MODEL-LICENSE). The packager verifies the SHA-256 digest before producing the RPM and AppImage. The app verifies the model before listening. The English full-precision model is optional and lives under userData. Removal affects that optional copy only. The local speech.json stores language, profile and model ID. The worker uses private pipes and unloads after two idle minutes.
 
 For packaging, put the following verified Linux utilities on the build PATH. Verify the downloaded archives before extraction. Continuous builds can change. Stop on any digest mismatch.
 
@@ -41,4 +43,4 @@ Run `node scripts/package-tuxchirp.js /absolute/path/to/runtime-x86_64` with the
 
 ## Data boundaries
 
-Local commands use installed Linux tools. The optional model installer contacts GitHub and its release asset hosts for Base Q5 or Hugging Face and its approved CDN hosts for other weights. See the exact allowlists in app/tuxchirp/model.js. Only the separate question form can send question text, after confirmation, to either Ollama on 127.0.0.1 port 11434 or OpenAI's fixed HTTPS chat completions endpoint. Ollama can itself forward data. Use a trusted local-only server. The key field clears on submit, Stop, destination change or closing the panel. No provider credential is persisted by this entry point. There is no background recognition, telemetry or automatic fallback. Successful launch means a request was accepted. Desktop entries and launched apps are part of the user's trusted environment.
+Local commands use installed Linux tools. The optional English full-precision model installer contacts Hugging Face and its approved CDN hosts. See the exact allowlists in app/tuxchirp/model.js. Only the separate question form can send question text, after confirmation, to either Ollama on 127.0.0.1 port 11434 or OpenAI's fixed HTTPS chat completions endpoint. Ollama can itself forward data. Use a trusted local-only server. The key field clears on submit, Stop, destination change or closing the panel. No provider credential is persisted by this entry point. There is no background recognition, telemetry or automatic fallback. Successful launch means a request was accepted. Desktop entries and launched apps are part of the user's trusted environment.
