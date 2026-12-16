@@ -1,0 +1,237 @@
+const { app, BrowserWindow, ipcMain, dialog, session } = require("electron");
+const fs = require("node:fs");
+const { join } = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { createEngine } = require("../linux-native");
+const { createSession } = require("./session");
+const { SpeechWorker } = require("./speech-worker");
+const { download, verified, install } = require("./model");
+app.setName("TuxChirp");
+app.enableSandbox();
+const page = join(__dirname, "bar.html");
+const model = join(app.getPath("userData"), "base-q5_1.bin");
+const binary = join(
+  app.isPackaged ? process.resourcesPath : join(__dirname, "../../dist/speech"),
+  "tuxchirp-speech",
+);
+const worker = new SpeechWorker(binary, model);
+let bar,
+  mic,
+  operation,
+  turn = 0;
+function notify(state, message) {
+  if (state === "Release") {
+    if (!mic) return;
+    mic = null;
+    message = turn;
+  }
+  if (bar && !bar.isDestroyed()) bar.webContents.send("state", state, message);
+}
+async function question(message, detail, buttons, signal) {
+  const result = await dialog.showMessageBox(bar, {
+    type: "question",
+    buttons: ["Cancel", ...buttons],
+    defaultId: 0,
+    cancelId: 0,
+    message,
+    detail,
+    signal,
+  });
+  signal.throwIfAborted();
+  return buttons[result.response - 1];
+}
+const commands = createSession({
+  worker,
+  notify,
+  engine: createEngine({
+    choose: (ids, signal) =>
+      question(
+        "Choose one installed application",
+        "Only the selected desktop entry will be requested.",
+        ids,
+        signal,
+      ),
+  }),
+  approve: async (text, intent, signal) =>
+    (await question(
+      "Allow this command once?",
+      text +
+        "\n" +
+        [intent.kind, intent.action, intent.value, intent.profile, intent.app]
+          .filter((x) => x !== undefined)
+          .join(" "),
+      ["Allow once"],
+      signal,
+    )) === "Allow once",
+});
+function stop() {
+  commands.stop();
+  turn++;
+  mic = null;
+  operation?.abort();
+  operation = null;
+}
+function allowed(event) {
+  return (
+    !bar.isDestroyed() &&
+    event.sender === bar.webContents &&
+    event.senderFrame === bar.webContents.mainFrame &&
+    event.senderFrame.url === pathToFileURL(page).href
+  );
+}
+function dependencies() {
+  const tools = {
+    Audio: "wpctl",
+    Music: "playerctl",
+    Battery: "upower",
+    Brightness: "brightnessctl",
+    Power: "powerprofilesctl",
+    Apps: "gio",
+    Browser: "xdg-settings",
+  };
+  const missing = [];
+  for (const [feature, tool] of Object.entries(tools)) {
+    try {
+      fs.accessSync("/usr/bin/" + tool, fs.constants.X_OK);
+    } catch {
+      missing.push(feature + " (" + tool + ")");
+    }
+  }
+  return missing;
+}
+ipcMain.handle("setup", async (event) => {
+  if (!allowed(event)) return;
+  return {
+    missing: dependencies(),
+    ready: await verified(model),
+    worker: fs.existsSync(binary),
+  };
+});
+ipcMain.handle("model", async (event, action) => {
+  if (
+    !allowed(event) ||
+    operation ||
+    !["install", "import", "remove"].includes(action)
+  )
+    return false;
+  stop();
+  worker.close();
+  const controller = (operation = new AbortController());
+  const signal = AbortSignal.any([
+    controller.signal,
+    AbortSignal.timeout(300000),
+  ]);
+  try {
+    if (action === "remove") await fs.promises.rm(model, { force: true });
+    else {
+      let source;
+      if (action === "import") {
+        const selected = await dialog.showOpenDialog(bar, {
+          properties: ["openFile"],
+          filters: [{ name: "Whisper base Q5_1", extensions: ["bin"] }],
+        });
+        if (selected.canceled) return false;
+        signal.throwIfAborted();
+        const file = selected.filePaths[0];
+        if (!(await fs.promises.stat(file)).isFile()) return false;
+        source = fs.createReadStream(file);
+      } else source = await download(signal);
+      await install(model, source, signal, (p) => {
+        if (!signal.aborted) notify("Installing", p + "% · verifying SHA-256");
+      });
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (operation === controller) operation = null;
+  }
+});
+ipcMain.on("command", (event, text) => {
+  if (!allowed(event) || typeof text !== "string" || text.length > 160) return;
+  stop();
+  commands.command(text);
+});
+ipcMain.on("stop", (event) => {
+  if (allowed(event)) {
+    stop();
+    worker.close();
+    notify("Cancelled", "Stopped");
+  }
+});
+ipcMain.handle("listen", async (event, lang, test) => {
+  if (
+    !allowed(event) ||
+    !["auto", "en", "ur", "hi"].includes(lang) ||
+    typeof test !== "boolean" ||
+    operation
+  )
+    return;
+  stop();
+  const id = turn;
+  if (!test && (!fs.existsSync(binary) || !(await verified(model)))) {
+    if (id === turn)
+      notify("Failed", "Install the verified speech model in Setup.");
+    return;
+  }
+  if (id !== turn) return;
+  mic = commands.mic(lang, test);
+  return id;
+});
+ipcMain.on("audio", (event, id, block) => {
+  if (!allowed(event) || id !== turn || !mic) return;
+  if (block === "ready") mic.ready();
+  else if (block === "failed") mic.fail();
+  else mic.push(block);
+});
+app.whenReady().then(() => {
+  const local = session.defaultSession;
+  local.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(
+      contents === bar?.webContents &&
+        !!mic &&
+        permission === "media" &&
+        details.mediaTypes?.length === 1 &&
+        details.mediaTypes[0] === "audio",
+    ),
+  );
+  local.setPermissionCheckHandler(
+    (contents, permission, origin, details) =>
+      contents === bar?.webContents &&
+      !!mic &&
+      permission === "media" &&
+      details.mediaType === "audio",
+  );
+  local.webRequest.onBeforeRequest(
+    { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
+    (_, done) => done({ cancel: true }),
+  );
+  bar = new BrowserWindow({
+    width: 510,
+    height: 550,
+    minWidth: 420,
+    minHeight: 260,
+    alwaysOnTop: true,
+    autoHideMenuBar: true,
+    backgroundColor: "#112325",
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: join(__dirname, "preload.js"),
+    },
+  });
+  bar.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  bar.webContents.on("will-navigate", (e) => e.preventDefault());
+  bar.webContents.on("render-process-gone", () => {
+    stop();
+    worker.close();
+  });
+  bar.webContents.on("did-start-navigation", stop);
+  bar.on("closed", () => {
+    stop();
+    worker.close();
+    app.quit();
+  });
+  bar.loadFile(page);
+});

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'self'"
+    />
+    <title>TuxChirp</title>
+    <link rel="stylesheet" href="bar.css" />
+  </head>
+  <body>
+    <header>
+      <strong>TuxChirp</strong><span>Local commands</span
+      ><button id="stop">Stop · Esc</button>
+    </header>
+    <section role="status">
+      <b id="state">Ready</b>
+      <p id="message" dir="auto">Try “battery status” or “volume”.</p>
+    </section>
+    <form>
+      <input
+        id="text"
+        dir="auto"
+        maxlength="160"
+        aria-label="Command"
+        placeholder="Type a command…"
+        autofocus
+        required
+      /><button>Run</button><button id="speak" type="button">Speak</button>
+    </form>
+    <details open id="setup">
+      <summary>Setup &amp; microphone</summary>
+      <p id="tools"></p>
+      <label
+        >Speech
+        <select id="language">
+          <option value="auto">Detect language</option>
+          <option value="en">English</option>
+          <option value="ur">اردو</option>
+          <option value="hi">हिन्दी</option>
+        </select></label
+      >
+      <button id="test">Test mic</button>
+      <p id="model"></p>
+      <p>
+        Whisper base Q5_1 · 59.7 MB from trustedlake/speech-assets on GitHub.
+        Verified by SHA-256. Audio stays here.
+      </p>
+      <button id="install">Download</button
+      ><button id="import">Import .bin</button
+      ><button id="remove">Remove</button>
+      <p>
+        Choose Speak, allow audio and say one command. Review changes before
+        they run. No screen access.
+      </p>
+    </details>
+    <script src="bar.js"></script>
+  </body>
+</html>

@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.20)
+project(tuxchirp LANGUAGES C CXX)
+include(FetchContent)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "")
+set(GGML_OPENMP OFF CACHE BOOL "")
+set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "")
+set(WHISPER_BUILD_TESTS OFF CACHE BOOL "")
+FetchContent_Declare(whisper
+  URL https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.8.2
+  URL_HASH SHA256=bcee25589bb8052d9e155369f6759a05729a2022d2a8085c1aa4345108523077)
+FetchContent_MakeAvailable(whisper)
+configure_file("${whisper_SOURCE_DIR}/LICENSE" WHISPER-LICENSE COPYONLY)
+add_executable(tuxchirp-speech worker.cpp)
+target_link_libraries(tuxchirp-speech PRIVATE whisper)

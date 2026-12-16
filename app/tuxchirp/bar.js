@@ -1,0 +1,129 @@
+const el = (id) => document.getElementById(id);
+let micId,
+  generation = 0,
+  stream,
+  context,
+  installing = false;
+function release() {
+  micId = undefined;
+  generation++;
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = null;
+  context?.close().catch(() => {});
+  context = null;
+}
+function status(state, message) {
+  document.body.dataset.state = state;
+  el("state").textContent = state;
+  el("message").textContent = message;
+}
+chirp.onState((state, message) => {
+  if (state === "Release") {
+    if (micId === message) release();
+    return;
+  }
+  status(state, message);
+});
+async function refresh() {
+  const info = await chirp.setup();
+  el("tools").textContent = info.missing.length
+    ? "Missing tools · " + info.missing.join(", ")
+    : "Desktop tools found. Hardware support varies.";
+  el("model").textContent = !info.worker
+    ? "Speech worker missing. Reinstall TuxChirp."
+    : info.ready
+      ? "Speech model verified"
+      : "Download or import ggml-base-q5_1.bin for speech.";
+  el("remove").disabled = !info.ready;
+  el("speak").disabled = !info.ready || !info.worker;
+}
+for (const action of ["install", "import", "remove"])
+  el(action).onclick = async () => {
+    if (installing) return;
+    release();
+    installing = true;
+    const id = generation;
+    status(
+      "Processing",
+      action === "install" ? "Connecting to GitHub…" : "Checking model…",
+    );
+    try {
+      const ok = await chirp.model(action);
+      if (id === generation)
+        status(
+          ok ? "Completed" : "Failed",
+          ok
+            ? action === "remove"
+              ? "Model removed"
+              : "Model verified"
+            : "Cancelled or verification failed. Try importing the matching file.",
+        );
+    } finally {
+      installing = false;
+      await refresh();
+    }
+  };
+async function listen(test) {
+  if (installing) return;
+  release();
+  const version = generation;
+  status("Processing", "Starting microphone…");
+  const id = await chirp.listen(el("language").value, test);
+  if (id === undefined || version !== generation) return;
+  micId = id;
+  const fail = () => {
+    if (version === generation) {
+      release();
+      chirp.audio(id, "failed");
+    }
+  };
+  try {
+    const grant = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, noiseSuppression: true },
+    });
+    if (version !== generation) {
+      grant.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    stream = grant;
+    const track = stream.getAudioTracks()[0];
+    if (!track || track.readyState === "ended") return fail();
+    track.onended = fail;
+    context = new AudioContext({ sampleRate: 16000 });
+    chirp.audio(id, "ready");
+    await context.audioWorklet.addModule("../audio.js");
+    if (version !== generation) return;
+    const node = new AudioWorkletNode(context, "pcm");
+    node.onprocessorerror = fail;
+    node.port.onmessage = (e) => {
+      if (version === generation) chirp.audio(id, e.data);
+    };
+    context
+      .createMediaStreamSource(stream)
+      .connect(node)
+      .connect(context.destination);
+    await context.resume();
+  } catch {
+    fail();
+  }
+}
+el("test").onclick = () => listen(true);
+el("speak").onclick = () => listen(false);
+el("stop").onclick = () => {
+  release();
+  chirp.stop();
+};
+document.onkeydown = (e) => {
+  if (e.key === "Escape") el("stop").click();
+};
+document.querySelector("form").onsubmit = (e) => {
+  e.preventDefault();
+  release();
+  chirp.command(el("text").value);
+};
+window.addEventListener("pagehide", () => {
+  release();
+  chirp.stop();
+});
+el("speak").disabled = true;
+refresh();

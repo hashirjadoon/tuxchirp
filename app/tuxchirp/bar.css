@@ -1,0 +1,105 @@
+:root {
+  color-scheme: dark;
+  font: 15px/1.4 system-ui;
+  background: #112325;
+  color: #effefa;
+}
+body {
+  margin: 0 18px 16px;
+}
+header,
+form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header {
+  position: sticky;
+  top: 0;
+  background: #112325;
+  padding: 12px 0;
+  z-index: 1;
+}
+strong {
+  font-size: 20px;
+}
+span,
+p {
+  color: #bbd4cf;
+  font-size: 14px;
+}
+button,
+select,
+input {
+  font: inherit;
+  padding: 8px 12px;
+  border: 1px solid #547673;
+  border-radius: 10px;
+  background: #213c3d;
+  color: inherit;
+}
+button,
+summary,
+select {
+  cursor: pointer;
+}
+button:hover,
+summary:hover {
+  color: #a4f7d5;
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+#stop {
+  margin-left: auto;
+  background: #562c32;
+  color: #ffe2df;
+  border-color: #ae6868;
+}
+section {
+  border-left: 3px solid #83edbd;
+  padding-left: 12px;
+  margin: 4px 0 15px;
+  overflow-wrap: anywhere;
+}
+#state,
+summary {
+  color: #83edbd;
+}
+body[data-state="Failed"] #state {
+  color: #ffac9d;
+}
+body[data-state="Awaiting approval"] #state {
+  color: #ffd897;
+}
+p {
+  margin: 5px 0 10px;
+}
+input {
+  flex: 1;
+  min-width: 0;
+  background: #0c191a;
+}
+#speak {
+  color: #052e24;
+  background: #89edc2;
+  font-weight: 600;
+}
+details {
+  margin-top: 16px;
+  border-top: 1px solid #365454;
+  padding-top: 12px;
+}
+summary {
+  margin-bottom: 10px;
+}
+details button,
+select {
+  font-size: 14px;
+  margin: 3px 4px 4px 0;
+}
+:focus-visible {
+  outline: 2px solid #e2dd79;
+  outline-offset: 2px;
+}
