@@ -5,6 +5,8 @@ ipcRenderer.once(
 );
 ipcRenderer.once("proposal", async (_, data) => {
   document.documentElement.lang = data.locale;
+  if (data.brand === "TuxChirp")
+    document.title = document.getElementById("brand").textContent = data.brand;
   for (const key of [
     "title",
     "action",

@@ -233,7 +233,7 @@ function refreshVoice() {
     : canSpeak()
       ? tr("Voice + screen")
       : tr("Text + screen");
-  $("voiceOptions").hidden = !canSpeak();
+  $("voiceOptions").hidden = prefs.unified || !canSpeak();
   $("micDetail").textContent = canSpeak()
     ? tr("Allow voice commands. Optional for typing.")
     : tr(
@@ -674,6 +674,7 @@ function closeSettings() {
   $("command").hidden = false;
   $("identity").hidden = !prefs?.onboarded;
   $("key").value = "";
+  if (prefs.unified) syncMode();
   resizeBar();
   input.focus();
 }
@@ -700,6 +701,11 @@ async function openSettings(saved, reconnect = false) {
   $("loginError").textContent = prefs.startAtLoginError || "";
   $("pointerMode").value = prefs.pointerMode;
   $("appVersion").textContent = "Opensky " + prefs.version;
+  if (prefs.unified) {
+    $("title").textContent = "TuxChirp settings";
+    $("quitLabel").textContent = "Quit TuxChirp";
+    $("appVersion").textContent = "TuxChirp " + prefs.version;
+  }
   $("updateRow").hidden = !prefs.packaged;
   $("automaticUpdates").checked = prefs.automaticUpdates;
   $("provider").value = prefs.provider;
@@ -786,6 +792,12 @@ async function save(listen) {
     closeSettings();
     displayModel(id, prefs.models[id]);
     showApprovalReset(requestedReview, prefs.reviewMode);
+    if (prefs.unified) {
+      if (start) $("mode").value = "provider";
+      syncMode();
+      if (start) await beginVoice();
+      return;
+    }
     if (start) await beginVoice();
     else if (id === "chatgpt") sky.send("warm");
   } catch (e) {
@@ -812,6 +824,26 @@ sky
       $("identity").hidden = false;
       $("activeModel").textContent = tr("Wayland · Local commands only");
       input.placeholder = "label Hello";
+      return;
+    }
+    if (saved.unified) {
+      const labels = document.createTreeWalker(
+        document.body,
+        NodeFilter.SHOW_TEXT,
+      );
+      for (let node = labels.nextNode(); node; node = labels.nextNode()) {
+        if (node.parentElement.closest("script,style")) continue;
+        if (node.data.includes("Opensky"))
+          node.data = node.data.replaceAll("Opensky", "TuxChirp");
+      }
+      $("preferences").placeholder = $("preferences").placeholder.replaceAll(
+        "Opensky",
+        "TuxChirp",
+      );
+      document.title = "TuxChirp";
+      document.querySelector("#command img").title = "Drag to move TuxChirp";
+      document.querySelector("#command img").alt = "TuxChirp";
+      syncMode();
       return;
     }
     if (!saved.onboarded) {

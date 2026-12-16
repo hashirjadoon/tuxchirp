@@ -15,6 +15,10 @@ for (const [id, info] of Object.entries({
     size: 32152673,
     sha256: "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
   },
+  "base.en-q5_1": {
+    size: 59721011,
+    sha256: "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f",
+  },
   "tiny.en-q5_1": {
     size: 32166155,
     sha256: "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b",

@@ -21,6 +21,8 @@ const {
 // provider handlers or loading saved auto-listen preferences on any fallback.
 const waylandOnly = process.env.OPENSKY_WAYLAND_LOCAL === "1";
 const linux = process.platform === "linux";
+const unified = linux && !waylandOnly && app.getName() === "TuxChirp";
+const brand = unified ? "TuxChirp" : "Opensky";
 const driver = linux ? require("./linux").linux() : require("./native");
 const { wayland } = driver;
 if (waylandOnly && !wayland) {
@@ -101,7 +103,8 @@ let locale = "en";
 const tr = (text, values) => translate(locale, text, values);
 let visibility;
 const provider = () =>
-  config.provider || availableKey(config, providerEnv) || "chatgpt";
+  config.provider ||
+  (unified ? "ollama" : availableKey(config, providerEnv) || "chatgpt");
 let auth;
 async function account(login) {
   auth?.close("Sign-in cancelled.");
@@ -184,6 +187,53 @@ let config = {},
 const ui = (name, data) =>
   bar && !bar.isDestroyed() && bar.webContents.send("ui", name, data);
 const status = (text) => ui("status", text);
+const local = unified
+  ? require("./tuxchirp/unified").createLocal({
+      folder: app.isPackaged
+        ? process.resourcesPath
+        : path.join(__dirname, "../dist/speech"),
+      async ask(message, detail, buttons, signal) {
+        signal.throwIfAborted();
+        const result = await dialog.showMessageBox(bar, {
+          type: "question",
+          message,
+          detail,
+          buttons: ["Cancel", ...buttons],
+          defaultId: 0,
+          cancelId: 0,
+          signal,
+        });
+        signal.throwIfAborted();
+        return buttons[result.response - 1];
+      },
+      notify(state, message) {
+        if (state === "Level") return;
+        if (state === "Release") {
+          ui("endMic");
+          return;
+        }
+        if (
+          [
+            "Completed",
+            "Failed",
+            "Cancelled",
+            "Test only",
+            "Calibration",
+            "Draft",
+          ].includes(state)
+        ) {
+          busy = false;
+          globalShortcut.unregister("Escape");
+          ui("reset");
+          if (state === "Draft") {
+            ui("draft", message);
+            return;
+          }
+        }
+        status(message);
+      },
+    })
+  : null;
 const primary = () => screen.getPrimaryDisplay();
 // On GNOME the person picks which display to share.
 const shared = () => {
@@ -292,11 +342,11 @@ const updates = new Updates({
   busy: () => busy || voice,
   beforeRestart: () => stop(),
   progress: (text) => {
-    tray?.setToolTip(text || (voice ? listeningTip() : "Opensky"));
+    tray?.setToolTip(text || (voice ? listeningTip() : brand));
     ui("updateProgress", text);
   },
 });
-setupHandler("checkUpdates", () => updates.check());
+setupHandler("checkUpdates", () => (unified ? false : updates.check()));
 // Like update checks, pointer tolerance is available without a provider.
 setupHandler("pointerMode", (_, mode) => {
   if (mode !== pointerMode(mode)) throw Error("Unknown pointer tolerance.");
@@ -310,6 +360,7 @@ setupHandler("startAtLogin", (_, enabled) => {
   return login.enabled();
 });
 setupHandler("automaticUpdates", (_, enabled) => {
+  if (unified) return;
   const next = { ...config, automaticUpdates: enabled === true };
   fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
   config = next;
@@ -327,7 +378,8 @@ function settings() {
   const loginStatus = login.status();
   return {
     version: app.getVersion(),
-    packaged: app.isPackaged,
+    unified,
+    packaged: app.isPackaged && !unified,
     automaticUpdates: !!config.automaticUpdates,
     provider: provider(),
     locale,
@@ -522,6 +574,7 @@ function cancel() {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  local?.stop();
   numbers.clear();
   shortcuts.reset();
   clearTimeout(idleTimer);
@@ -554,7 +607,7 @@ function finish(message) {
     message = tr("No visible change. Check the result before continuing.");
   guard.reset(numbers.active);
   visibility?.restore();
-  tray?.setToolTip(voice ? listeningTip() : "Opensky");
+  tray?.setToolTip(voice ? listeningTip() : brand);
   disarm();
   busy = false;
   status(message);
@@ -1122,10 +1175,41 @@ ipcMain.on("hide", () => {
   stop();
   if (!bar.isDestroyed()) bar.hide();
 });
-ipcMain.on("audio", (_, bytes) => {
+ipcMain.on("audio", (event, bytes, token) => {
+  if (unified && token !== undefined) {
+    if (
+      event.sender === bar.webContents &&
+      event.senderFrame === bar.webContents.mainFrame
+    )
+      local.audio(token, bytes);
+    return;
+  }
   if (voice && !reviewing()) live?.audio(bytes);
 });
-ipcMain.handle("voice", async (_, automatic = false) => {
+ipcMain.handle("voice", async (event, automatic = false, mode) => {
+  if (unified && mode !== "provider") {
+    if (
+      automatic ||
+      busy ||
+      voice ||
+      reviewing() ||
+      event.sender !== bar.webContents ||
+      event.senderFrame !== bar.webContents.mainFrame
+    )
+      return;
+    cancel();
+    live?.close();
+    live = null;
+    busy = true;
+    watchEscape();
+    const request = epoch;
+    try {
+      return await local.start(mode);
+    } catch (error) {
+      if (request === epoch) stop(error.message);
+      return;
+    }
+  }
   if (waylandOnly) throw Error(tr(localOnlyMessage));
   const requested = epoch;
   if (
@@ -1319,7 +1403,35 @@ async function waitInputRelease(token) {
       ),
   });
 }
-ipcMain.on("command", async (event, input) => {
+ipcMain.on("command", async (event, input, mode) => {
+  if (unified) {
+    if (
+      event.sender !== bar.webContents ||
+      event.senderFrame !== bar.webContents.mainFrame ||
+      typeof input !== "string" ||
+      !input.trim() ||
+      busy ||
+      voice ||
+      reviewing()
+    )
+      return;
+    if (mode !== "desktop" && mode !== "local") return;
+    // Exact desktop intents always stay local, even in a reviewed dictation draft.
+    if (mode === "local" || require("./linux-native").parse(input)) {
+      if (input.length > 160) {
+        status("Command too long. Try one short command.");
+        return;
+      }
+      cancel();
+      live?.close();
+      live = null;
+      busy = true;
+      ui("busy", true);
+      watchEscape();
+      await local.command(input);
+      return;
+    }
+  }
   if (!input.trim()) return;
   if (waylandOnly) return waylandCommand(event, input);
   const command = numberCommand(input, numbers.active, config.language);
@@ -1423,6 +1535,7 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  local?.close();
   numbers.clear();
   guard.reset();
   epoch++;
@@ -1555,10 +1668,10 @@ else
         .createFromPath(path.join(__dirname, "../assets/tray.png"))
         .resize({ width: 18, height: 18 }),
     );
-    tray.setToolTip("Opensky");
+    tray.setToolTip(brand);
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: tr("Show Opensky"), click: show },
+        { label: unified ? "Show TuxChirp" : tr("Show Opensky"), click: show },
         { label: tr("Stop"), click: () => stop() },
         {
           label: tr("Check for Updates…"),
@@ -1566,11 +1679,14 @@ else
           click: () => updates.check(),
         },
         { type: "separator" },
-        { label: tr("Quit Opensky"), click: () => app.quit() },
+        {
+          label: unified ? "Quit TuxChirp" : tr("Quit Opensky"),
+          click: () => app.quit(),
+        },
       ]),
     );
     tray.on("click", show);
-    if (!waylandOnly) updates.schedule(config.automaticUpdates);
+    if (!waylandOnly && !unified) updates.schedule(config.automaticUpdates);
     // macOS activates the app on its first launch. That must not reveal a
     // login start; a later Dock click still opens the bar.
     app.on("activate", () => {

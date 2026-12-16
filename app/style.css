@@ -625,3 +625,23 @@ footer button {
   padding: 10px;
   margin-top: 10px;
 }
+#command #mode {
+  -webkit-app-region: no-drag;
+  max-width: 86px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 13px;
+  padding: 6px;
+}
+body:has(#mode:not([hidden])) {
+  color-scheme: dark;
+  --surface: #23242b;
+  --blue: #b6cdff;
+}
+#command:has(#mode:not([hidden])) #go {
+  background: linear-gradient(120deg, #b6cdff, #b5b2fa);
+  color: #191b35;
+}

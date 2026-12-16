@@ -189,6 +189,10 @@ function approve(
       .then(() => {
         if (pending !== panel) return;
         panel.webContents.send("proposal", {
+          brand:
+            require("electron").app?.getName?.() === "TuxChirp"
+              ? "TuxChirp"
+              : "Opensky",
           locale,
           action,
           details,

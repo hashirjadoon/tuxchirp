@@ -62,7 +62,12 @@ class Login {
       env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME)
         ? env.XDG_CONFIG_HOME
         : path.join(home, ".config");
-    this.file = path.join(config, "autostart", "opensky.desktop");
+    this.brand = app?.getName?.() === "TuxChirp" ? "TuxChirp" : "Opensky";
+    this.file = path.join(
+      config,
+      "autostart",
+      this.brand.toLowerCase() + ".desktop",
+    );
   }
   available() {
     if (this.platform === "linux") return true;
@@ -150,13 +155,13 @@ class Login {
           [
             "[Desktop Entry]",
             "Type=Application",
-            "Name=Opensky",
+            "Name=" + this.brand,
             "Comment=Control your desktop by voice or text",
             "Exec=" +
               entryValue(
                 command(this.execPath, this.defaultApp, this.argv, this.env),
               ),
-            "Icon=opensky",
+            "Icon=" + this.brand.toLowerCase(),
             "Terminal=false",
             "X-GNOME-Autostart-enabled=true",
             marker,

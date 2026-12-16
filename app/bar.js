@@ -19,6 +19,48 @@ function applyLanguage(settings) {
   preview(spoken);
   refresh();
 }
+function commandMode() {
+  return prefs?.unified ? $("mode").value : null;
+}
+function syncMode() {
+  if (!prefs?.unified) return;
+  const mode = commandMode();
+  $("mode").hidden = false;
+  $("identity").hidden = false;
+  $("activeModel").textContent =
+    mode === "local"
+      ? "TuxChirp · Offline"
+      : mode === "desktop"
+        ? "Review text before sending"
+        : mode === "provider"
+          ? "Provider · " + prefs.provider
+          : "TuxChirp · Test only";
+  hint =
+    mode === "local"
+      ? "Open Calculator"
+      : mode === "desktop"
+        ? "Ask about the screen…"
+        : mode === "provider"
+          ? "Use provider…"
+          : "Press the mic";
+  preview("");
+  input.disabled = ["preview", "calibrate"].includes(mode);
+  refresh();
+  resizeBar();
+}
+if ($("mode"))
+  $("mode").onchange = () => {
+    sky.send("stop");
+    input.value = "";
+    syncMode();
+    status(
+      commandMode() === "desktop"
+        ? "Voice creates a draft. Enter can share your screen and request with the selected model."
+        : commandMode() === "provider"
+          ? "Starting Live AI can share your mic and screen with the selected provider."
+          : "",
+    );
+  };
 let voice = false,
   audioReady = false,
   busy = false,
@@ -63,6 +105,8 @@ function syncResponse() {
     (listeningMessage && voice && !$("identity").hidden);
 }
 function voiceStatus() {
+  if (prefs?.unified && commandMode() !== "provider")
+    return audioReady ? "Listening" : "Starting mic…";
   if (prefs?.liveModels?.[prefs.provider] || prefs?.provider === "minicpm")
     return tr("Sharing mic + screen");
   if (!audioReady) return tr("Starting mic…");
@@ -70,6 +114,11 @@ function voiceStatus() {
 }
 function refresh() {
   const text = !!input.value.trim();
+  if (prefs?.unified) {
+    $("mode").disabled = voice || busy;
+    input.readOnly = voice || busy;
+    $("go").disabled = busy && !voice;
+  }
   $("go").hidden = !!prefs?.wayland && !text;
   $("go").classList.toggle("text", text);
   $("go").classList.toggle("voice", voice);
@@ -126,7 +175,12 @@ function fail(e) {
 }
 input.oninput = () => {
   refresh();
-  if (!prefs?.wayland && input.value.length === 1 && $("settings").hidden)
+  if (
+    !prefs?.unified &&
+    !prefs?.wayland &&
+    input.value.length === 1 &&
+    $("settings").hidden
+  )
     sky.send("warm");
 };
 $("dismiss").onclick = () => status("");
@@ -180,7 +234,10 @@ function reset() {
 }
 async function startVoice(automatic) {
   const v = version;
-  const session = await sky.invoke("voice", automatic);
+  const mode = commandMode();
+  const session = mode
+    ? await sky.invoke("voice", automatic, mode === "desktop" ? "draft" : mode)
+    : await sky.invoke("voice", automatic);
   if (v !== version || !session) return;
   voice = true;
   refresh();
@@ -225,12 +282,14 @@ async function startVoice(automatic) {
       audioReady = true;
       refresh();
     }
-    sky.send("audio", data);
+    if (session.token !== undefined) sky.send("audio", data, session.token);
+    else sky.send("audio", data);
   };
   context
     .createMediaStreamSource(stream)
     .connect(processor)
     .connect(context.destination);
+  if (session.token !== undefined) sky.send("audio", "ready", session.token);
   await context.resume();
   if (v === version && session.capture) await capture();
 }
@@ -238,8 +297,19 @@ $("command").onsubmit = async (e) => {
   e.preventDefault();
   if (!$("settings").hidden) return;
   if (input.value.trim()) {
+    if (
+      prefs?.unified &&
+      !["local", "desktop", "provider"].includes(commandMode())
+    )
+      return;
     preview("");
-    sky.send("command", input.value);
+    if (prefs?.unified)
+      sky.send(
+        "command",
+        input.value,
+        commandMode() === "local" ? "local" : "desktop",
+      );
+    else sky.send("command", input.value);
     input.value = "";
     refresh();
   } else if (prefs?.wayland) return;
@@ -253,7 +323,10 @@ async function beginVoice(automatic = false) {
   if (starting === version) return;
   const requested = (starting = version);
   try {
-    if (!prefs?.onboarded) {
+    if (
+      !prefs?.onboarded &&
+      (!prefs?.unified || commandMode() === "provider")
+    ) {
       await openSettings();
       return;
     }
@@ -401,6 +474,19 @@ sky.on("ui", async (name, data) => {
       if (data && !$("whisperHelp").hidden) status("");
       busy = data;
       refresh();
+      break;
+    case "endMic":
+      reset();
+      busy = true;
+      refresh();
+      break;
+    case "draft":
+      if (commandMode() === "desktop") {
+        input.value = data;
+        refresh();
+        input.focus();
+        status("Review the words. Enter sends the command. Escape cancels.");
+      }
       break;
     case "reset":
       reset();

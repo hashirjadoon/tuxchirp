@@ -162,7 +162,10 @@ function createEngine({
     if (active) return finish("busy");
 
     const controller = new AbortController();
-    const deadline = AbortSignal.timeout(4000);
+    // An ambiguous application opens a human chooser. Keep the driver budget separate.
+    const deadline = AbortSignal.timeout(
+      intent.kind === "launch" && choose ? 120000 : 4000,
+    );
     const combined = AbortSignal.any([
       controller.signal,
       deadline,
@@ -171,9 +174,19 @@ function createEngine({
     active = controller;
     async function call(tool, ...args) {
       combined.throwIfAborted();
-      const output = await driver(tool, args, combined);
-      combined.throwIfAborted();
-      return output;
+      const execution =
+        intent.kind === "launch" && choose
+          ? AbortSignal.any([combined, AbortSignal.timeout(4000)])
+          : combined;
+      try {
+        const output = await driver(tool, args, execution);
+        execution.throwIfAborted();
+        return output;
+      } catch (error) {
+        if (execution.aborted && !combined.aborted)
+          throw new ServiceError("timeout");
+        throw error;
+      }
     }
     try {
       const data = await dispatch(intent, call, {

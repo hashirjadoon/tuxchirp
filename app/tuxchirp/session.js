@@ -1,3 +1,4 @@
+const { completePhrase, normalize } = require("./phrase");
 const { Speech, isLoud } = require("../speech");
 const { parse } = require("../linux-native");
 
@@ -84,7 +85,8 @@ function createSession({ engine, worker, notify, approve }) {
   }
   function mic(language, test = false) {
     const signal = start();
-    if (test === false || test === "preview") worker.warm?.(language);
+    if (test === false || test === "preview" || test === "draft")
+      worker.warm?.(language);
     let blocks = 0,
       noise = 0,
       voice = 0,
@@ -123,6 +125,7 @@ function createSession({ engine, worker, notify, approve }) {
           if (typeof text !== "string" || text.length > 160)
             return fail("Invalid transcript");
           if (!text.trim()) return fail("No words recognized. Try again.");
+          if (test === "draft") return finish(signal, "Draft", text);
           if (test === "preview") {
             const intent = parse(text);
             const result = intent
@@ -151,14 +154,18 @@ function createSession({ engine, worker, notify, approve }) {
       undefined,
       16000,
     );
-    speech.useLocalTranscription((wav, early) =>
-      worker.recognize(
-        Buffer.from(wav.split(",")[1], "base64").subarray(44),
+    speech.useLocalTranscription((wav, early) => {
+      const pcm = Buffer.from(wav.split(",")[1], "base64").subarray(44);
+      return worker.recognize(
+        worker.completePhrase ? normalize(pcm) : pcm,
         language,
         AbortSignal.any([early, signal]),
-      ),
-    );
-    if (worker.profile === "fast") {
+      );
+    });
+    if (worker.completePhrase) {
+      // Preserve the lead-in, including quiet negations. Decode a final clip only.
+      completePhrase(speech);
+    } else if (worker.profile === "fast") {
       // Start decoding after 80 ms, but allow 360 ms for a continuation.
       speech.earlyBlocks = 4;
       speech.pauseBlocks = 18;
@@ -241,13 +248,17 @@ function createSession({ engine, worker, notify, approve }) {
           }
           return;
         }
-        if (isLoud(bytes)) lastSpeech = performance.now();
+        if (!speech.detect && isLoud(bytes)) lastSpeech = performance.now();
         if (test === true) {
           if (isLoud(bytes)) {
             release();
             finish(signal, "Completed", "Microphone detected sound");
           }
-        } else speech.push(bytes);
+        } else {
+          speech.push(bytes);
+          if (speech.detect && speech.active && !speech.quiet)
+            lastSpeech = performance.now();
+        }
       },
       fail: () => {
         if (!closed)

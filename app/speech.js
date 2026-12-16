@@ -89,12 +89,12 @@ class Speech {
   push(bytes) {
     const data = Buffer.from(bytes);
     if (data.length !== this.rate / 25) return;
-    const loud = isLoud(data);
+    const loud = (this.detect ?? isLoud)(data);
     this.parts.push(data);
     if (!this.active) {
-      if (this.parts.length > 14) this.parts.shift();
+      if (this.parts.length > (this.preRoll ?? 14)) this.parts.shift();
       this.loud = loud ? this.loud + 1 : 0;
-      if (this.loud >= 4) {
+      if (this.loud >= (this.onsetBlocks ?? 4)) {
         const prefix = this.parts;
         this.start();
         this.parts = prefix;
