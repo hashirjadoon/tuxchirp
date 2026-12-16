@@ -14,6 +14,14 @@ register(
   "stop command",
   "cancel command",
   "never mind",
+  "wait stop",
+  "wait, stop",
+  "cancel that",
+  "no, cancel that",
+  "actually stop",
+  "actually, stop",
+  "actually cancel that",
+  "actually, cancel that",
   "cancel karo",
   "rehne do",
   "ruk jao",
@@ -55,14 +63,39 @@ for (const [action, ...aliases] of [
     "play",
     "resume",
     "play music",
+    "play the music",
+    "resume playback",
+    "resume the music",
+    "resume the video",
     "music chalao",
     "gana chalao",
     "gaana chalao",
   ],
-  ["pause", "pause music", "music roko", "gana roko", "gaana roko"],
+  [
+    "pause",
+    "pause music",
+    "pause the music",
+    "pause playback",
+    "pause the video",
+    "music roko",
+    "gana roko",
+    "gaana roko",
+  ],
   ["play-pause", "toggle playback", "toggle music"],
-  ["stop", "stop music", "music band karo"],
-  ["next", "next track", "next song", "agla gana", "agla gaana"],
+  ["stop", "stop music", "stop the music", "stop playback", "music band karo"],
+  [
+    "next",
+    "next track",
+    "skip song",
+    "skip track",
+    "skip this song",
+    "skip this track",
+    "can we skip this track",
+    "can we skip this song",
+    "next song",
+    "agla gana",
+    "agla gaana",
+  ],
   [
     "previous",
     "previous track",
@@ -152,6 +185,8 @@ for (const [kind, names] of Object.entries(levels)) {
     }
   }
 }
+register({ kind: "volume", action: "up", value: 5 }, "louder");
+register({ kind: "volume", action: "down", value: 5 }, "quieter");
 register({ kind: "volume", action: "mute" }, "mute");
 register({ kind: "volume", action: "unmute" }, "unmute");
 
@@ -167,6 +202,7 @@ for (const [i, tens] of "twenty thirty forty fifty sixty seventy eighty ninety"
   numberWords.set(tens, 20 + i * 10);
   for (const [word, value] of units) {
     numberWords.set(tens + " " + word, 20 + i * 10 + value);
+    numberWords.set(tens + "-" + word, 20 + i * 10 + value);
   }
 }
 numberWords.set("one hundred", 100);
@@ -187,6 +223,9 @@ function parse(text) {
     .replace(/[。！？]$/, "")
     .replaceAll("’", "'");
   text = localized(text.replace(/[?!.]$/, "").trimEnd()) ?? alias(text);
+  // Only an exact cancellation may contain a comma. Never strip clauses.
+  if (phrases.get(text.replace(/[?!.]$/, ""))?.kind === "cancel")
+    return phrases.get("cancel");
   const query = mixedQuery(text);
   if (query) return query;
   if (
@@ -204,7 +243,7 @@ function parse(text) {
     .replace(/ please$/, "");
   normalized = normalized
     .replace(
-      /^(volume|brightness|mic) ([a-z]+(?: [a-z]+)?) percent kar do$/,
+      /^(volume|brightness|mic) ([a-z]+(?:[ -][a-z]+)?) percent kar do$/,
       (full, name, words) =>
         numberWords.has(words)
           ? name + " " + numberWords.get(words) + " percent kar do"
@@ -214,7 +253,7 @@ function parse(text) {
     .replace(/^mute my (mic|microphone)$/, "mute $1")
     .replace(/^turn the volume (up|down)$/, "volume $1")
     .replace(
-      /^(set (?:the )?(?:volume|microphone|mic|brightness) to )([a-z]+(?: [a-z]+)?) percent$/,
+      /^(set (?:the )?(?:volume|microphone|mic|brightness) to )([a-z]+(?:[ -][a-z]+)?) percent$/,
       (full, prefix, words) =>
         numberWords.has(words)
           ? prefix + numberWords.get(words) + " percent"
