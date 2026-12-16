@@ -1,5 +1,11 @@
 # Linux performance and recognition
 
+## Compact English test build · cb3c148
+
+The worker begins loading in parallel with microphone startup. Listening starts after the audio graph connects. Fast mode overlaps recognition with the quiet interval and discards decoder loops. The 360 ms endpoint and separate user review remain deliberate. Instant execution would lose the opportunity to hear a continuation or cancel a proposal.
+
+Six of ten synthetic “Open Calculator” trials reached the correct simulated review in 483 ms median and 899 ms p95. Four were rejected. All 12 negative examples were rejected. Across all 22 turns the warm median was 523 ms and p95 was 1,221 ms. The tail missed the target. No median speedup was demonstrated over the previous compact build. On real recordings the buffered model recognized 87/100 held-out stops and 14/30 development home commands. See [measurement details](SPEECH-BENCHMARK.md). This build is for testing only.
+
 ## Milestone 3 · 17 December 2026
 
 **Speech accuracy blocks release.** On a Fedora 44 Intel Core Ultra 5 135U the first real-time English Tiny Q5 Fast replay achieved 402 ms warm median and 1,253 ms p95 over 88 trials. The median passed the 600 ms threshold and the tail missed 1,200 ms. Only 28/64 supported clips were correct (43.75% against 95%). The remaining 36 were rejected. No wrong positive intent or matching negative was seen on this path. A different model, multilingual Tiny Q5, matched two negatives in buffered testing. No real desktop effects were possible in the benchmark.

@@ -42,15 +42,76 @@ LOCAL = {
 parser = argparse.ArgumentParser()
 parser.add_argument("model", type=Path)
 parser.add_argument("profile", choices=["fast", "balanced", "eco", "vosk", "sherpa", "sphinx"])
-parser.add_argument("suite", choices=["pilot", "eval", "human", *LOCAL])
+parser.add_argument("suite", choices=["pilot", "eval", "human", "speakers", "unseen", "home", "calculator", *LOCAL])
 parser.add_argument("--auto", action="store_true")
 parser.add_argument("--turns", action="store_true")
+parser.add_argument("--audio-root", type=Path, help="Local directory with public test recordings")
 args = parser.parse_args()
 lang = args.suite if args.suite in LOCAL else "en"
 clock = time.perf_counter
 
 
 def corpus():
+    if args.suite == "calculator":
+        for label in ["open calculator", "!do not open calculator", "!open calculator and open files", "!open"]:
+            voices = (["slt", "rms", "awb", "kal", "kal16", "en-us", "en-gb", "en-us+f3", "en-us+m3", "en-gb+f2"]
+                      if not label.startswith("!") else ["slt", "rms", "en-us", "en-gb+f2"])
+            phrase = label.lstrip("!")
+            for voice in voices:
+                raw = None
+                if voice.startswith("en"):
+                    raw = subprocess.check_output(["espeak-ng", "--stdout", "-v", voice, phrase])
+                    source = ["-i", "pipe:0"]
+                else:
+                    source = ["-f", "lavfi", "-i", f"flite=text={phrase}:voice={voice}"]
+                yield label, subprocess.check_output(["ffmpeg", "-loglevel", "error", *source,
+                    "-ar", "16000", "-f", "s16le", "pipe:1"], input=raw)
+        return
+    if args.suite == "home":
+        if not args.audio_root:
+            parser.error("Supply the home-voice-commands FLAC directory via --audio-root")
+        manifest = json.loads(Path(__file__).with_name("english-recordings.json").read_text())
+        for label, ids in manifest.items():
+            for clip in ids:
+                data = subprocess.check_output([
+                    "ffmpeg", "-loglevel", "error", "-i", str(args.audio_root / (clip + ".flac")),
+                    "-ar", "16000", "-ac", "1", "-f", "s16le", "pipe:1"])
+                if not data or len(data) > 32000 * 5:
+                    raise ValueError("Unexpected clip length")
+                yield label, data
+        return
+    if args.suite in ("speakers", "unseen"):
+        root = args.audio_root or args.model.parent / "mini_speech_commands"
+        # Exclude every speaker from the earlier 44-clip diagnostic.
+        used = set()
+        words = ["stop", "go", "left", "no", "down", "up", "right", "yes"]
+        for word in words:
+            files = sorted((root / word).glob("*.wav"))
+            if len(files) != 1000:
+                raise ValueError("Expected TensorFlow mini_speech_commands")
+            count = 16 if word == "stop" else 4
+            used.update(p.name.split("_")[0] for p in files[::len(files)//count][:count])
+        for group in ("speakers", "unseen"):
+            for word in words:
+                remaining = 100 if word == "stop" else 10
+                for file in sorted((root / word).glob("*.wav")):
+                    speaker = file.name.split("_")[0]
+                    if speaker in used:
+                        continue
+                    used.add(speaker)
+                    if group == args.suite:
+                        with wave.open(str(file)) as f:
+                            if (f.getframerate(), f.getsampwidth(), f.getnchannels()) != (16000, 2, 1):
+                                raise ValueError("Expected mono 16 kHz signed PCM")
+                            yield "stop" if word == "stop" else "!", f.readframes(f.getnframes())
+                    remaining -= 1
+                    if not remaining:
+                        break
+                if remaining:
+                    raise ValueError("Not enough distinct speakers")
+            if group == args.suite:
+                break
+        return
     if args.suite == "human":
         for word in ["stop", "no", "go", "up", "down", "left", "right", "yes"]:
             files = sorted((args.model.parent / "mini_speech_commands" / word).glob("*.wav"))
@@ -136,8 +197,8 @@ def alternative():
 
 clips = list(corpus())
 if args.turns:
-    if args.suite == "human" or args.profile not in ("fast", "balanced", "eco"):
-        parser.error("Use synthetic command suites and a Whisper profile for turns")
+    if args.profile not in ("fast", "balanced", "eco"):
+        parser.error("Use a Whisper profile for turns")
     payload = [[label, base64.b64encode(data).decode()] for label, data in clips]
     subprocess.run(["node", "scripts/score-turns.js", args.model, args.profile,
                     "auto" if args.auto else lang], input=json.dumps(payload).encode(), check=True)

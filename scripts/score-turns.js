@@ -20,6 +20,7 @@ async function main() {
     correctTimes = [],
     results = {};
   let early = 0,
+    noEndpoint = 0,
     cold;
   try {
     for (const [index, [label, encoded]] of [clips[0], ...clips].entries()) {
@@ -47,7 +48,14 @@ async function main() {
             return { status: "ok", data: { percent: 70 }, latencyMs: 0 };
           },
         },
-        notify(state) {
+        notify(state, message) {
+          if (
+            state === "Cancelled" &&
+            message === "Stopped" &&
+            released &&
+            !got
+          )
+            got = { kind: "cancel" };
           if (state === "Release") released = true;
           if (["Cancelled", "Completed", "Failed"].includes(state))
             done.resolve(performance.now());
@@ -66,7 +74,12 @@ async function main() {
         mic.push(Uint8Array.from(block).buffer);
         await wait(Math.max(0, start + (i / 640 + 1) * 20 - performance.now()));
       }
-      if (!released) commands.stop();
+      const ended = released;
+      if (!ended) {
+        if (index) noEndpoint++;
+        commands.stop();
+        got = null;
+      }
       const elapsed = Math.round((await done.promise) - (last ?? start));
       if (!index) {
         cold = elapsed;
@@ -83,7 +96,7 @@ async function main() {
             : "falseMatch"
           : "reject";
       results[score] = (results[score] || 0) + 1;
-      if (!cut && released && last) {
+      if (!cut && ended && last) {
         timings.push(elapsed);
         if (score === "correct") correctTimes.push(elapsed);
       }
@@ -105,6 +118,7 @@ async function main() {
     cold,
     results,
     early,
+    noEndpoint,
     all: stats(timings),
     correct: stats(correctTimes),
   });

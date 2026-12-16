@@ -8,6 +8,12 @@ The compact bar supersedes the multilingual setup window for this trial. Start t
 
 The small bar is 414 × 84 logical pixels including margins. The smoke test verified compact and expanded layouts and routed Calculator to the installed GNOME desktop entry with the actual launch intercepted. A live user approval and physical recognition outcome have not been verified by the automated checks. See [the English results](SPEECH-BENCHMARK.md).
 
+### Local Fedora artifacts and verification
+
+Build cb3c148 has verified Tiny English Q5 weights in each local artifact. The portable archive in dist is a copy of the complete packaged AppDir. Its contents compared cleanly against the directory and RPM digest verification passed. See [Fedora acceptance](FEDORA-ACCEPTANCE.md) for launch instructions. No binaries or human recordings are committed. The unsigned test packages are local only.
+
+675 tests passed and two platform-specific cases skipped. Both Electron smoke suites passed. The packaged launch produced a Wayland Vulkan compatibility warning. Rendering, microphone capture and final desktop effects still require observation. The 95% accuracy goal remains open. Next collect opt-in, independently scored real Calculator commands across speakers and microphones. Keep raw audio private and evaluate whole-command errors and missed endpoints separately.
+
 ## Milestone 3 · 17 December 2026
 
 Branched from 78fca67. The original alpha is present locally at development (b529667, eleven commits ahead of local main). Preserve it separately. The six launch languages share the existing native command engine and mandatory change review. See test/language-packs.test.js for the six demonstrated commands through simulated drivers. Existing Urdu, Roman Urdu and Hindi routes are retained.

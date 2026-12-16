@@ -26,7 +26,21 @@ Pending on GNOME Wayland with Intel integrated graphics. Use an isolated standar
 
 For speech acceptance, recruit five consenting speakers across supported languages. Collect only counts for ten commands twice and ten unrelated or negated utterances each. Require at least 95 correct outcomes in 100 positives, zero effects on 50 negatives and zero stale approvals before expanding automatic actions. Report language-specific misses and slow cases even when totals pass.
 
-## Milestone 3 · physical microphone pass
+## Compact English trial
+
+For the unsigned internal x86-64 trial, extract TuxChirp-English-Fedora-x86_64.tar.gz in Files, keep the folder together and open AppRun. The local archive SHA-256 is `26413889f37cb27b2ffc9439306203b0fbed25aec43a7853fd9ed9d44d0a6f60`. This archive needs neither FUSE nor an RPM install. Verify desktop startup on a second machine before distribution.
+
+- [ ] Confirm the green microphone meter reacts to speech, then disappears after Stop. In the sliders panel, use Test recognition to record the displayed milliseconds after speech without taking an action. Use at least 20 warm repetitions and report misses separately from latency. Repeat in a noisy room and include a pause before a negation.
+
+- [ ] With networking off, start the new build. Check that the bar appears near the bottom of the display with Speak enabled and settings closed. Check the drag handle, keyboard navigation, Stop and Close at 100%, 125% and 150% scaling.
+- [ ] Click Speak and say “Open Calculator”. Check the transcript and target in the native review. Cancel the first time. Repeat and choose Allow once only if correct. Verify exactly one Calculator launch. Type the same command and compare. Say “Don't open Calculator” and “open” separately. Neither should offer a launch.
+- [ ] Open the sliders. Check English · Built in, Fast and the optional English full-precision download. Cancelling a transfer must not disturb the bundled model. Test restart with networking off. Confirm the built-in weights cannot be removed.
+- [ ] Review the text when a phrase is not recognized. Test microphone denial, low gain and clipping. Keep private speech and credentials out of test records.
+
+## Prior multilingual build · physical microphone pass
+
+The language selector and automatic detection below apply to the earlier build only. Reuse the English calibration and recognition checks for the compact build.
+
 
 Use the dedicated TuxChirp build. The smoke suite uses a simulated microphone. Do the following in a consenting, isolated session before making speech claims.
 

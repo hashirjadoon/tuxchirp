@@ -2,6 +2,26 @@
 
 **Experimental.** Recognition misses are frequent. Review every proposed action. Use Test recognition to check a microphone without invoking any command. No test in this report used the laptop microphone, real desktop actions or paid inference.
 
+## English Fedora test build · cb3c148
+
+The bar starts the persistent worker as the microphone opens. A tentative decode begins after 80 ms of quiet in Fast mode. Continued speech invalidates it. The session waits for 360 ms of quiet before routing and requires approval for changes. A longer mid-command pause can still split a sentence. Always inspect the proposed target. In short English Fast mode the worker discards output at the 24-token limit. For clips up to four seconds it retries once using the entire clip with silence padding and a smaller audio context. There is no forced vocabulary or fuzzy command matching.
+
+### Calculator and real speech
+
+Run from the checkout with the built worker and weights. The calculator probe requires FFmpeg with Flite and eSpeak NG. The recording suites require the corresponding local datasets.
+
+```sh
+python3 scripts/score-speech.py dist/speech/tiny.en-q5_1.bin fast calculator --turns
+python3 scripts/score-speech.py dist/speech/tiny.en-q5_1.bin fast eval --turns
+python3 scripts/score-speech.py dist/speech/tiny.en-q5_1.bin fast unseen --audio-root /path/to/mini_speech_commands
+python3 scripts/score-speech.py dist/speech/tiny.en-q5_1.bin fast home --audio-root /path/to/flac
+```
+
+- Calculator development probe, five Flite and five eSpeak voice configurations. Six of ten reached the correct simulated approval. Four rejected, including two empty results, a misheard verb and a misheard app name. All 12 negatives (negation, compound command, incomplete verb) rejected. The six successes took 483 ms median and 899 ms p95 from the last loud block to immediate simulated refusal. All 22 warm turns took 523/1,221 ms. Before the worker changes the same probe gave 6/10 and 457/839 ms on successes, 481/1,546 ms overall. The repeat gave 494/989 ms on successes and 527/1,236 ms overall. This small sample does not establish a median speedup. Display, human approval and app launch are excluded.
+- Google Speech Commands, buffered. The new speakers and unseen groups each use 170 distinct speaker IDs disjoint from each other and the earlier diagnostic. Development baseline recognized 72/100 stops. The final worker recognized 87/100 on unseen speakers, rejected 13 and rejected all 70 unrelated words. Cold 490 ms, warm 369/881 ms, 81 MiB peak worker RSS and 1,653 ms summed CPU per clip. These groups differ, so the difference cannot be attributed solely to the decoder. Stop measures cancellation only.
+- [Home voice commands by Adam Jones](https://huggingface.co/datasets/domdomegg/home-voice-commands/tree/57e2e217768c2f80cb70a2f377d4cd41bbe1578c), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [manifest](scripts/english-recordings.json) identifies 66 development clips from one speaker. Convert the original FLACs to mono 16 kHz for scoring. Whole-command aliases were developed using this data. Earlier real-time replay recognized 6/30, rejected 24, and matched none of 36 negatives. Three clips continued after release and 18 lacked an endpoint. The 46 measurable warm turns took 521/1,500 ms. The final buffered worker matched 14/30, rejected 16 and matched none of 36 negatives. Buffered results omit capture failures.
+- Moonshine Tiny offline via sherpa-onnx in exploratory buffered testing matched 14/64 synthetic, 14/30 home and 71/100 development stops, with no negative matches on those sets. Prompt bias also underperformed on human examples. Neither is enabled.
+
 ## Method
 
 Fedora 44 x86-64, Intel Core Ultra 5 135U, CPU only, Node 24.24.0. Wall times are nearest-rank milliseconds. First use includes model load and one clip. Warm statistics include misses. Several runs overlapped downloads, compilation or other benchmarks. CPU frequency and thermal state were uncontrolled. Do not interpret differences of a few milliseconds as reliable or compare ratios directly with the previous cloud machine.
