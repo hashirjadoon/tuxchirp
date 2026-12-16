@@ -1,5 +1,15 @@
 # Linux performance and recognition
 
+## Unified Fedora 0.8.0-0.2.alpha
+
+**Do not ship.** The updated local command recognizer matched 32/64 supported synthetic samples (50%), rejected 31 and routed one mute request to a volume query. It rejected all 24 negative samples. In a four-prompt PipeWire check on this laptop, two out of three supported commands matched. Both the unified path and original Opensky missed Brave. The negation was rejected. See [the comparison and limitations](SPEECH-BENCHMARK.md).
+
+The previous build could clip a quiet lead-in or finish too early. The new single-turn English path keeps the lead-in, waits 560 ms after speech and decodes once using a persistent Base English Q5 worker. The worker may retry the same complete audio when its token budget is exhausted. Stop aborts the operation. The local worker never receives screenshots. The app requires a separate user submission of Desktop dictation.
+
+The 88-turn synthetic replay with preselected final audio took 1,492 ms median and 2,883 ms p95 for decoding under competing load. A repeat with fewer competing tasks measured 919 and 1,104 ms with identical intent counts. Neither includes the endpoint, UI, human review or application launch. A one-second response has not been established. The original 40.63% build had a faster response and lower accuracy.
+
+A real-time run with 66 home-voice recordings measured 1,511 ms warm median and 1,610 ms p95 across 64 measurable turns. It matched 19/30 positives and rejected all 36 negatives. Two clips lacked an endpoint. Successful responses alone took 1,511 ms median and 2,937 ms p95. There were no early releases. Approval was simulated and declined immediately. This is a public development set from one speaker. The installed app still needs independent real-world validation.
+
 ## Compact English test build · cb3c148
 
 The worker begins loading in parallel with microphone startup. Listening starts after the audio graph connects. Fast mode overlaps recognition with the quiet interval and discards decoder loops. The 360 ms endpoint and separate user review remain deliberate. Instant execution would lose the opportunity to hear a continuation or cancel a proposal.

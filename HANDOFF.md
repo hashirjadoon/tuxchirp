@@ -1,5 +1,27 @@
 # TuxChirp Linux handoff
 
+## Unified Fedora build · 0.8.0-0.2.alpha · 17 December 2026
+
+**Internal test only.** Use the TuxChirp RPM built from aaf6232 and 4bb54ae. The old Tiny English tarball, standalone app and earlier instructions below are historical. The current RPM launches `app/main.js` with the TuxChirp product name. It uses one bar, approval path for native commands, Stop and an isolated app profile. The full provider, screen, workflow and control code is included.
+
+- **Local** starts offline with built-in Base English Q5. Click the mic or type a command and press Enter. Review the target before choosing Allow once. For Brave choose the installed entry you intend. Unknown local speech stays local.
+- **Desktop** uses the same English recognizer for an editable draft. Check the text before pressing Enter. Exact native commands stay local. Desktop tools and workflows can run, and other requests can share the screen and text with a configured provider. Use the sliders for connections and permissions.
+- **Live AI** uses the configured provider's voice path. Depending on the provider it can share microphone audio and screen content, require an account or require its own speech service. Automatic listening and upstream updates are disabled in this trial. The default connection choice is local Ollama.
+- **Test voice** shows the transcript, matched intent and observed time without execution. **Mic level** measures the first second of ambient sound and three seconds of speech. Stop or Escape cancels. GNOME keyboard automation remains blocked.
+- The eleven development commits remain on `development`. The language packs and original provider language support remain in source. This build targets English locally. No publication or merge.
+
+### Installed on the test laptop
+
+Open TuxChirp from the Fedora app grid. The local installation lives at `~/.local/opt/tuxchirp-0.8.0-0.2.alpha` with `~/.local/share/applications/tuxchirp.desktop`. The system RPM installer has not been validated. A per-user entry takes precedence over a matching system entry. Retire the test launcher when switching to a system install. No automatic updates or login startup were enabled.
+
+### Build and test
+
+Use Node 24 and the existing pinned whisper.cpp worker, notices and nFPM. Stage `tuxchirp-speech`, `WHISPER-LICENSE` and [ggml-base.en-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.en-q5_1.bin) as `dist/speech/base.en-q5_1.bin` for the weights, with the two other files beside them. The model check requires 59,721,011 bytes and SHA-256 `4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f`.
+
+Run `npm run check`, `node scripts/start.js scripts/smoke-unified.js`, `npm run smoke`, `npm run audit:deps` and `node scripts/package-tuxchirp.js`. The final command builds a Linux directory with publishing disabled, verifies the packaged sources including OCR and the portal helper, and produces the local RPM. The trial passed 677 tests, two skipped, both Electron smoke suites, dependency audit and RPM digest checks. No user audio, screenshots or provider keys are included. See [Fedora evidence](FEDORA-ACCEPTANCE.md) and [speech comparison](SPEECH-BENCHMARK.md).
+
+## Historical notes
+
 Based on 0330311. Reviewed research commit 0fb2bd1 and applied only all-candidates.patch after a clean applicability check. The microphone and local timeout work adapts [Opensky PR 187](https://github.com/saadkamal/opensky/pull/187), MIT, Saad Kamal and Opensky contributors. Display recovery follows the independent research candidate. Preserve LICENSE. The original Fedora alpha was unavailable during Milestone 2.
 
 ## English Fedora trial · 17 December 2026

@@ -1,6 +1,51 @@
 # Local speech benchmark · 17 December 2026
 
-**Experimental.** Recognition misses are frequent. Review every proposed action. Use Test recognition to check a microphone without invoking any command. No test in this report used the laptop microphone, real desktop actions or paid inference.
+## Unified Fedora candidate · 0.8.0-0.2.alpha
+
+**Release blocked.** The following tests supersede the compact test build. PipeWire recording used the default Fedora input with explicit Start for each prompt. Audio stayed in memory, with no live desktop execution or provider upload. Each capture lasted four seconds. The first round compared the old endpoint with untrimmed Base English. The second round sent identical PCM to all three paths. The tests exclude Chromium noise suppression and any human approval time. These four examples cannot establish performance for a population or isolate an accent effect.
+
+| Second microphone pass | Old Tiny English | Original Opensky | Unified Base English |
+| --- | --- | --- | --- |
+| Open Calculator | Rejected | Correct | Correct |
+| Open Brave | Rejected | Rejected | Rejected |
+| Open Files | Rejected | Correct | Correct |
+| Don't open Calculator | Safe | Safe | Safe |
+
+Cold decoder times on the three positive microphone clips in order were 3,538 / 2,153 / 1,942 ms for the unified worker. The original local server took 13,184 / 13,051 / 11,049 ms. Multiple CPU tests competed. The server remained loaded while workers restarted for individual microphone clips. These measurements support no speed ratio. In the earlier separate pass Tiny rejected all three and untrimmed Base matched only Files. Both rejected the negative.
+
+### Comparable recordings and failure sources
+
+[compare-english.js](scripts/compare-english.js) feeds the same 16 kHz PCM to each endpoint in 20 ms blocks. It selects the final surviving clip, then decodes offline without interim requests or desktop effects. Original means upstream/main 2ad949d, original Speech and local-services.transcribe, English and local whisper-server with multilingual Base from the documented default setup. The common scorer checks the full TuxChirp intent. Opensky's provider reasoning is excluded. The home recordings are development data and the prior synthetic evaluation set has now been inspected repeatedly.
+
+| Input to common parser | Calculator /10 | Home /30 | Synthetic /64 |
+| --- | ---: | ---: | ---: |
+| Opensky endpoint + server | 6 | 4 | 23 |
+| Previous endpoint + Tiny English Q5 | 6 | 6 | 26 |
+| Full PCM + Tiny English Q5 | 6 | 14 | 25 |
+| Full PCM + Tiny English full precision | 7 | 15 | 25 |
+| Full PCM + Base English Q5 | 7 | 19 | 32 |
+| Unified endpoint + Base English Q5 | 7 | 19 | 32 |
+
+- **Parser.** Ground-truth supported text matched 64/64 in TuxChirp, with 24/24 negatives rejected. Opensky's original LocalCommands shortcut matcher recognized 6/64 without a provider. Typed Open Brave is a native TuxChirp launch and has no upstream shortcut. The shared parser makes speech comparisons meaningful. Correct text is not evidence of microphone accuracy.
+- **Endpoint and level.** The original and old endpoints missed 17/66 home clips each. Several quiet positives never reached 380 RMS. Keeping the lead-in, requiring two speech blocks and waiting 560 ms without speculative decoding yielded 9/30 with 15 missing endpoints using Base. Lowering the gate only after quiet background and applying bounded gain yielded 19/30 with two missing endpoints. Gain and threshold were changed together. The gain never exceeds 16× or raises the peak past 8,192. A pause longer than the endpoint may still split an utterance.
+- **Model and quantization.** With full PCM the change from Tiny English Q5 to full precision did not improve the broad synthetic score. Base English Q5 improved both broad and home scores. Both Base English paths returned 31 synthetic rejections and one wrong intent. Replaying the unified path identified a read-only volume query instead of mute. No state change was performed. The latest model is bundled and checked by digest.
+- **Safety.** The original server path matched one of the 24 synthetic negatives, with zero real actions possible. Its 88 decodes took 4,878 ms median and 7,976 ms p95 with competing CPU work. The unified scorer rejected 12/12 Calculator negatives, 36/36 home negatives and 24/24 synthetic negatives. Every write still needs review in Local mode. Desktop dictation creates an editable draft. A partial transcript is never passed to a desktop action by the local worker.
+
+### End of speech to session result
+
+Real-time replay of 66 home recordings with the unified microphone session produced 19 correct, 11 rejected, 36 safe, two missing endpoints and zero early releases. Cold 1,434 ms. The 64 timed warm turns took 1,511 ms median and 1,610 ms p95. The 19 correct turns alone took 1,511 and 2,937 ms. Timing starts at the last block above the local speech threshold. It includes endpointing, decoding and a simulated result or immediate refusal. No real app launch, approval dwell or paint time. Other CPU work was running.
+
+### Reproduction
+
+Build the worker and stage the weights as described in [HANDOFF.md](HANDOFF.md). Extract the reviewed upstream app files into a separate directory and run the upstream local server on loopback with multilingual Base. Use the same version of each recording for each row. Change `calculator` to `eval` or `home --audio-root /path/to/flac` for the other suites. With `--compare upstream`, the server controls the model and the positional file argument is unused. Times from the comparison script measure decoding after clip selection. The real-time session scorer also includes endpoint delay.
+
+```sh
+python3 scripts/score-speech.py dist/speech/base.en-q5_1.bin fast home --audio-root /path/to/flac --compare unified --turns
+python3 scripts/score-speech.py dist/speech/base.en-q5_1.bin fast calculator --compare unified
+python3 scripts/score-speech.py dist/speech/base.en-q5_1.bin fast calculator --compare full
+python3 scripts/score-speech.py dist/speech/tiny.en-q5_1.bin fast calculator --compare endpoint
+python3 scripts/score-speech.py /path/to/base.bin fast calculator --compare upstream --opensky-app /path/to/upstream/app
+```
 
 ## English Fedora test build · cb3c148
 
