@@ -45,6 +45,9 @@ parser.add_argument("profile", choices=["fast", "balanced", "eco", "vosk", "sher
 parser.add_argument("suite", choices=["pilot", "eval", "human", "speakers", "unseen", "home", "calculator", *LOCAL])
 parser.add_argument("--auto", action="store_true")
 parser.add_argument("--turns", action="store_true")
+parser.add_argument("--compare", choices=["upstream","full","endpoint","unified"],
+                    help="Score final audio with original Opensky, untrimmed PCM, old or unified endpoint")
+parser.add_argument("--opensky-app", type=Path, help="Reviewed original Opensky app directory")
 parser.add_argument("--audio-root", type=Path, help="Local directory with public test recordings")
 args = parser.parse_args()
 lang = args.suite if args.suite in LOCAL else "en"
@@ -196,12 +199,25 @@ def alternative():
 
 
 clips = list(corpus())
+if args.compare and (args.auto or lang != "en" or args.profile not in ("fast", "balanced", "eco")):
+    parser.error("Use English and a Whisper profile for comparisons without --auto")
+if args.compare and args.turns and args.compare != "unified":
+    parser.error("Real-time comparison requires --compare unified")
+if args.compare and not args.turns:
+    source = args.opensky_app if args.compare == "upstream" else args.model
+    if not source:
+        parser.error("Supply --opensky-app and start a local whisper-server")
+    payload = [[label, base64.b64encode(data).decode()] for label, data in clips]
+    subprocess.run(["node", "scripts/compare-english.js", args.compare, source, args.profile],
+                   input=json.dumps(payload).encode(), check=True)
+    raise SystemExit
 if args.turns:
     if args.profile not in ("fast", "balanced", "eco"):
         parser.error("Use a Whisper profile for turns")
     payload = [[label, base64.b64encode(data).decode()] for label, data in clips]
     subprocess.run(["node", "scripts/score-turns.js", args.model, args.profile,
-                    "auto" if args.auto else lang], input=json.dumps(payload).encode(), check=True)
+                    "auto" if args.auto else lang, args.compare or "endpoint"],
+                   input=json.dumps(payload).encode(), check=True)
     raise SystemExit
 start = clock()
 recognize, child = alternative() if args.profile in ("vosk", "sherpa", "sphinx") else whisper()

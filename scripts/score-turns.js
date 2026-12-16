@@ -15,6 +15,7 @@ async function main() {
     model,
     profile,
   );
+  worker.completePhrase = process.argv[5] === "unified";
   const clips = JSON.parse(readFileSync(0));
   const timings = [],
     correctTimes = [],
@@ -61,16 +62,24 @@ async function main() {
             done.resolve(performance.now());
         },
       });
+      const detector = { active: false };
+      if (worker.completePhrase)
+        require("../app/tuxchirp/phrase").completePhrase(detector);
+      const detect = detector.detect ?? isLoud;
+      let consecutive = 0;
       const mic = commands.mic(language);
       mic.ready();
       const start = performance.now();
       for (let i = 0; i + 640 <= audio.length; i += 640) {
         const block = audio.subarray(i, i + 640);
+        const loud = detect(block);
+        consecutive = loud ? consecutive + 1 : 0;
+        if (consecutive >= detector.onsetBlocks) detector.active = true;
         if (released) {
-          if (isLoud(block)) cut = true;
+          if (loud) cut = true;
           continue;
         }
-        if (isLoud(block)) last = performance.now();
+        if (loud) last = performance.now();
         mic.push(Uint8Array.from(block).buffer);
         await wait(Math.max(0, start + (i / 640 + 1) * 20 - performance.now()));
       }
