@@ -110,6 +110,7 @@ async function listen(test) {
 el("test").onclick = () => listen(true);
 el("speak").onclick = () => listen(false);
 el("stop").onclick = () => {
+  el("key").value = "";
   release();
   chirp.stop();
 };
@@ -127,3 +128,21 @@ window.addEventListener("pagehide", () => {
 });
 el("speak").disabled = true;
 refresh();
+el("provider").onchange = () => {
+  el("key").value = "";
+  el("key").hidden = el("provider").value !== "openai";
+};
+el("optional").ontoggle = () => {
+  if (!el("optional").open) el("key").value = "";
+};
+el("ask").onclick = () => {
+  if (installing) return;
+  release();
+  chirp.question({
+    provider: el("provider").value,
+    model: el("modelName").value,
+    text: el("question").value,
+    key: el("key").value,
+  });
+  el("key").value = "";
+};

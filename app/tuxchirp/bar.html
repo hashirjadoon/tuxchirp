@@ -55,6 +55,40 @@
         they run. No screen access.
       </p>
     </details>
+    <details id="optional">
+      <summary>Optional text questions</summary>
+      <p>
+        Separate from local commands. Only the question below goes to the chosen
+        service. Replies cannot run commands.
+      </p>
+      <select id="provider" aria-label="Service">
+        <option value="ollama">Ollama · this computer</option>
+        <option value="openai">OpenAI · own key, charges may apply</option>
+      </select>
+      <input
+        id="modelName"
+        aria-label="Model"
+        placeholder="Model name"
+        maxlength="96"
+      />
+      <input
+        hidden
+        id="key"
+        aria-label="API key"
+        placeholder="One-use API key"
+        type="password"
+        autocomplete="off"
+        maxlength="403"
+      />
+      <input
+        id="question"
+        aria-label="Question"
+        placeholder="Text question"
+        maxlength="1000"
+        dir="auto"
+      />
+      <button id="ask">Review question</button>
+    </details>
     <script src="bar.js"></script>
   </body>
 </html>

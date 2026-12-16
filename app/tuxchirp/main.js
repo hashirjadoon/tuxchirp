@@ -147,6 +147,48 @@ ipcMain.handle("model", async (event, action) => {
     if (operation === controller) operation = null;
   }
 });
+ipcMain.on("question", async (event, data) => {
+  if (!allowed(event) || operation) return;
+  stop();
+  const controller = (operation = new AbortController());
+  const { signal } = controller;
+  try {
+    const answer = await require("./questions").ask(
+      data,
+      signal,
+      async (url, model, text, signal) => {
+        notify("Awaiting approval", "Review the destination and text.");
+        const allowed = await question(
+          "Send one text question?",
+          url +
+            "\nModel: " +
+            model +
+            "\n" +
+            text +
+            "\n" +
+            (data.provider === "openai"
+              ? "Includes your API key. Your provider may charge you."
+              : "Your local server may forward data. Only use a trusted server."),
+          ["Send once"],
+          signal,
+        );
+        if (!allowed) return false;
+        notify("Processing", "Waiting for a text reply…");
+        return true;
+      },
+    );
+    if (!signal.aborted)
+      notify(answer ? "Completed" : "Cancelled", answer || "Nothing sent.");
+  } catch {
+    if (!signal.aborted)
+      notify(
+        "Failed",
+        "Check the model, connection and credentials. No fallback was used.",
+      );
+  } finally {
+    if (operation === controller) operation = null;
+  }
+});
 ipcMain.on("command", (event, text) => {
   if (!allowed(event) || typeof text !== "string" || text.length > 160) return;
   stop();

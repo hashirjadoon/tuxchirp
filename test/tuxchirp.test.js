@@ -171,3 +171,49 @@ test("worker rejects untrusted language and invalid PCM before spawning", async 
     /unavailable/,
   );
 });
+
+test("optional questions require separate consent, isolate credentials and never interpret reply text", async () => {
+  const { ask } = require("../app/tuxchirp/questions");
+  const signal = new AbortController().signal;
+  const data = {
+    provider: "openai",
+    key: "sk-synthetic-canary",
+    model: "test",
+    text: "hello",
+  };
+  const calls = [];
+  const request = async (url, options) => {
+    calls.push([url, options]);
+    return Response.json({ choices: [{ message: { content: "open brave" } }] });
+  };
+  assert.equal(await ask(data, signal, async () => false, request), null);
+  for (const provider of ["ollama", "https://bad.test"])
+    await assert.rejects(
+      ask({ ...data, provider }, signal, async () => true, request),
+    );
+  assert.equal(calls.length, 0);
+  assert.equal(
+    await ask(data, signal, async () => true, request),
+    "open brave",
+  );
+  assert.equal(calls[0][0], "https://api.openai.com/v1/chat/completions");
+  assert.equal(calls[0][1].redirect, "error");
+  assert.equal(calls[0][1].headers.Authorization, "Bearer " + data.key);
+  assert.ok(!calls[0][1].body.includes(data.key));
+  await ask(
+    { ...data, key: "", provider: "ollama" },
+    signal,
+    async () => true,
+    request,
+  );
+  assert.equal(calls[1][1].headers.Authorization, undefined);
+  await assert.rejects(
+    ask(
+      data,
+      signal,
+      async () => true,
+      async () =>
+        Response.json({ choices: [{ message: { content: data.key } }] }),
+    ),
+  );
+});
