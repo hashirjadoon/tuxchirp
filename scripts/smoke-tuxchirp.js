@@ -14,6 +14,11 @@ child.execFile = (file, args, options, done) => {
   calls.push(file);
   done(null, "battery\n present: yes\n percentage: 70%\n state: charging");
 };
+const model = process.env.TUXCHIRP_SMOKE_MODEL;
+dialog.showOpenDialog = async () => ({
+  canceled: !model,
+  filePaths: model ? [model] : [],
+});
 let reviewed = 0;
 dialog.showMessageBox = async () => {
   reviewed++;
@@ -44,6 +49,17 @@ app.once("browser-window-created", (_, win) => {
       await until('el("state").textContent==="Cancelled"');
       assert.equal(reviewed, 1);
       assert.deepEqual(calls, ["/usr/bin/upower"]);
+      if (model) {
+        await run('el("import").click()');
+        await until(
+          'el("model").textContent==="Speech model verified"&&!el("speak").disabled',
+        );
+        await run('el("remove").click()');
+        await until(
+          'el("speak").disabled&&el("message").textContent==="Model removed"',
+        );
+        console.log("PASS verified model import and removal");
+      }
       await run('el("test").click()');
       await until('el("message").textContent.includes("detected sound")');
       await run('el("test").click();el("stop").click()');

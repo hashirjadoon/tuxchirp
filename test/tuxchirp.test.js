@@ -217,3 +217,51 @@ test("optional questions require separate consent, isolate credentials and never
     ),
   );
 });
+
+test("hosted errors, redirect responses and oversized answers cause no fallback", async () => {
+  const { ask } = require("../app/tuxchirp/questions");
+  const data = {
+    provider: "openai",
+    key: "sk-synthetic-canary",
+    model: "test",
+    text: "hello",
+  };
+  for (const response of [
+    new Response("error", { status: 401 }),
+    new Response("", {
+      status: 307,
+      headers: { location: "https://elsewhere.invalid" },
+    }),
+    new Response("x".repeat(65537)),
+  ]) {
+    let calls = 0;
+    await assert.rejects(
+      ask(
+        data,
+        new AbortController().signal,
+        async () => true,
+        async () => {
+          calls++;
+          return response;
+        },
+      ),
+    );
+    assert.equal(calls, 1);
+  }
+  const ctrl = new AbortController();
+  let called = false;
+  await assert.rejects(
+    ask(
+      data,
+      ctrl.signal,
+      async () => {
+        ctrl.abort();
+        return true;
+      },
+      async () => {
+        called = true;
+      },
+    ),
+  );
+  assert.equal(called, false);
+});

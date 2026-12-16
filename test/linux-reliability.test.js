@@ -114,3 +114,67 @@ test("ambiguous app selection is explicit, cancellable and bound to discovered I
   assert.equal((await pending).status, "cancelled");
   assert.equal(e.calls.length, 0);
 });
+
+test("same-looking windows cannot authorize a delayed key, paste or chunk after focus changes", async () => {
+  const windows = [
+    { title: "Untitled", frame: "identical", input: [] },
+    { title: "Untitled", frame: "identical", input: [] },
+  ];
+  let focused = windows[0];
+  const pending = Promise.withResolvers();
+  const copied = [];
+  const submit = async (steps) => {
+    await blockKeyboard(
+      steps,
+      new AbortController().signal,
+      () => pending.promise,
+      (text) => copied.push(text),
+    );
+    for (const step of steps) focused.input.push(step);
+  };
+  const delayed = submit([{ action: "type", text: "x".repeat(500) + " اردو" }]);
+  focused = windows[1];
+  pending.resolve(false);
+  await assert.rejects(delayed, /Cannot verify/);
+  for (const action of ["press", "paste"])
+    await assert.rejects(submit([{ action, text: "enter" }]), /Cannot verify/);
+  assert.deepEqual(
+    windows.map((window) => window.input),
+    [[], []],
+  );
+  assert.deepEqual(copied, []);
+});
+
+test("desktop file lookup honors hidden overrides and ignores secondary action metadata", async (t) => {
+  const { installed } = require("../app/linux-native/applications");
+  const fs = require("node:fs/promises");
+  const { join } = require("node:path");
+  const root = await fs.mkdtemp(
+    join(require("node:os").tmpdir(), "tux-desktop-"),
+  );
+  const old = process.env.XDG_DATA_HOME;
+  t.after(async () => {
+    if (old === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = old;
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  process.env.XDG_DATA_HOME = root;
+  await fs.mkdir(join(root, "applications"));
+  const file = join(root, "applications", "com.brave.Browser.desktop");
+  const lookup = () =>
+    installed("com.brave.Browser", new AbortController().signal);
+  const entry = "[Desktop Entry]\nType=Application\n";
+  for (const body of [
+    "Hidden=true\nExec=fake",
+    "[Desktop Action Other]\nExec=fake",
+    "Name=Missing",
+  ]) {
+    await fs.writeFile(file, entry + body);
+    assert.equal(await lookup(), null);
+  }
+  await fs.writeFile(
+    file,
+    entry + "Exec=/usr/bin/flatpak run com.brave.Browser %U\n",
+  );
+  assert.equal(await lookup(), file);
+});

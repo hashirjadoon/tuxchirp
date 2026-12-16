@@ -51,18 +51,25 @@ async function main() {
   try {
     for (const language of ["en", "auto"]) {
       const timings = [];
-      let misses = 0,
+      let errors = 0,
+        misses = 0,
         wrong = 0,
         negative = 0;
       for (const sample of [samples[0], ...samples]) {
         const start = performance.now();
-        const actual = parse(
-          await worker.recognize(
-            sample.pcm,
-            language,
-            new AbortController().signal,
-          ),
-        );
+        let actual;
+        try {
+          actual = parse(
+            await worker.recognize(
+              sample.pcm,
+              language,
+              new AbortController().signal,
+            ),
+          );
+        } catch {
+          errors++;
+          actual = null;
+        }
         const elapsed = performance.now() - start;
         const expected = parse(sample.phrase);
         if (timings.length) {
@@ -81,6 +88,7 @@ async function main() {
         cold,
         n: timings.length,
         negative,
+        errors,
         misses,
         wrong,
         median: timings[9],
