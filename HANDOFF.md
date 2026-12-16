@@ -14,6 +14,10 @@ Start physical testing in the [Fedora checklist](FEDORA-ACCEPTANCE.md) with **Te
 
 Read [the speech benchmark](SPEECH-BENCHMARK.md) before changing the defaults. Human data only tested cancellation and unrelated words. The main blocker is speech accuracy. Get independent recordings with permission before tuning further and report results by language. Do not route rejected speech to screen, workflow or network handlers.
 
+Application source at 8fbcaa5. Node 24.24.0 lockfile check and isolated npm ci with install scripts disabled passed. The final check passed 672 tests with two Windows skips. Both Electron smokes passed, including a real worker processing generated PCM in preview mode. All six model files matched the catalog. Dependency audit found zero advisories, 272 verified signatures and 49 attestations. Legacy unpacked packaging passed. No physical microphone, live desktop control or fresh-system installation was tested.
+
+Two English replays measured 402 ms warm median, p95 of 1,253 and 508 ms, and only 28 and 27 correct out of 64. Both rejected 24/24 negatives. Multilingual Tiny made two false matches in the separate buffered test. See [performance](PERFORMANCE.md).
+
 Local unsigned artifacts were created with the pinned worker and packaging tools. RPM digests verified. AppImage tooling warned that AppStream metadata is absent. Do not distribute. No deployment, signing, release or merge was performed.
 
 ## Milestone 2 · 16 December 2026
