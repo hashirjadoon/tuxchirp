@@ -16,6 +16,7 @@ int main(int argc, char **argv) {
     params.n_threads = 4;
     params.language = argv[2];
     params.greedy.best_of = 1;
+    params.temperature_inc = 0.0f; // Never retry an uncertain clip with random sampling.
     params.print_progress = params.print_realtime = params.print_timestamps = false;
     uint32_t size;
     while (std::cin.read(reinterpret_cast<char *>(&size), sizeof(size))) {

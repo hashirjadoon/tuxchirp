@@ -12,13 +12,15 @@ async function run() {
     resolve("dist/speech/tuxchirp-speech"),
     resolve(process.argv[2]),
   );
+  const voice = process.argv[3] || "slt";
+  if (!["slt", "rms"].includes(voice)) throw Error("Unknown synthetic voice");
   const clip = execFileSync("ffmpeg", [
     "-loglevel",
     "error",
     "-f",
     "lavfi",
     "-i",
-    "flite=text=battery status:voice=slt",
+    "flite=text=battery status:voice=" + voice,
     "-ar",
     "16000",
     "-f",
@@ -44,7 +46,7 @@ async function run() {
           if (state === "Completed" && message.includes("64%"))
             finish.resolve(performance.now());
           else if (["Cancelled", "Failed"].includes(state))
-            finish.reject(Error("Miss"));
+            finish.resolve(null);
         },
       });
       const mic = commands.mic("en");
@@ -56,17 +58,27 @@ async function run() {
         mic.push(Uint8Array.from(block).buffer);
         await wait(20);
       }
-      const total = (await finish.promise) - last;
+      const end = await finish.promise;
+      if (!end) {
+        console.log({ round, miss: true });
+        continue;
+      }
+      const total = end - last;
       console.log({ round, dispatch: dispatch - last, total });
       if (round) timings.push(total);
     }
     timings.sort((a, b) => a - b);
-    console.log({ median: timings[4], p95: timings[9] });
+    console.log({
+      successes: timings.length,
+      median: timings[Math.ceil(timings.length * 0.5) - 1],
+      p95: timings.at(-1),
+    });
   } finally {
     worker.close();
   }
 }
-run().catch(() => {
+run().catch((error) => {
+  console.error(error.name);
   console.error("Unexpected or missing result");
   process.exitCode = 1;
 });
