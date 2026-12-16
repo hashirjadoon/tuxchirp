@@ -1,0 +1,27 @@
+# Fedora 44 acceptance checklist
+
+Pending on GNOME Wayland with Intel integrated graphics. Use an isolated standard account, blank sample windows and synthetic credentials. Do not use private documents. Record build digest, CPU flags, session type, power mode, scale, outcome and timing. Keep recordings and screenshots out of the report.
+
+## Installation without a terminal
+
+- [ ] Open a trusted, signed RPM in Software. Confirm the launcher, icon and ordinary-user startup on a system without a development environment. The Cloud artifacts are unsigned internal test builds. Do not bypass trust or sandbox failures.
+- [ ] Separately test the AppImage with executable permission from Files, FUSE and desktop integration. Confirm missing helpers appear in Setup. Do not claim a one-click path until this works from a fresh account.
+- [ ] With networking off, run a battery query before microphone permission. Verify no screen request, login, provider setup or background connection. Check status against GNOME Settings.
+- [ ] Verify microphone denial, later explicit grant, unplug, test level, muted input, five seconds without PCM and Stop during permission. No second prompt without another click.
+- [ ] Cancel the model transfer, disconnect, retry, import a corrupt file, then import the verified file. Check previous good data survives errors. Verify removal and restart. Re-test fully offline.
+
+## Command and privacy checks
+
+- [ ] Try each example in PERFORMANCE.md and the multilingual parser tests. Compare the transcript, approved intent and actual desktop result separately. Check microphone mute versus unmute in particular. Reject a wrong proposal.
+- [ ] Open the default browser, Brave RPM and Flatpak together and separately, Firefox, Files, VS Code and a missing app. Check ambiguity and cancel. No browser search fallback.
+- [ ] Exercise no player, two players, disappearing player, unsupported brightness, missing power profile, low battery and AC changes. Restore original levels. Check one invocation per confirmed command.
+- [ ] At 100%, 125% and 150% scale verify floating position, keyboard navigation, visible Stop, Escape and the native Cancel default. Try shutdown during startup, review and worker inference. Check for orphan workers, input and audio after exit.
+- [ ] Check optional questions against a controlled endpoint with no real credential. Verify refusal, timeout, model absence, redirection rejection and Stop. Inspect local files, subprocess environment and diagnostics for synthetic canaries. Confirm a response resembling a command remains inert text.
+
+## Upstream integration only
+
+- [ ] Test GNOME portal denial, manual retry, interrupted chooser, recording Stop, regrant, second session and stale track cleanup. The native command package omits screen access.
+- [ ] Put identical-looking editors side by side. Switch focus at approval and during a delay. Press, paste, Unicode typing and workflow replay must produce zero automated keyboard input. Explicit manual copying must preserve text. Cancel must leave the clipboard unchanged.
+- [ ] Take over during a saved workflow. Confirm subsequent actions remain paused until a new request and observation. Test pointer jitter, shortcut release and actual takeover separately.
+
+For speech acceptance, recruit five consenting speakers across supported languages. Collect only counts for ten commands twice and ten unrelated or negated utterances each. Require at least 95 correct outcomes in 100 positives, zero effects on 50 negatives and zero stale approvals before expanding automatic actions. Report language-specific misses and slow cases even when totals pass.

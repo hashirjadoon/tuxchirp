@@ -1,0 +1,33 @@
+# Linux performance and recognition
+
+The 600 ms warm voice-to-result goal was missed. Speech accuracy also blocks release. These measurements are local synthetic experiments, with no actual microphone, Fedora desktop, network inference or human speech.
+
+## Setup
+
+Revision dd2e16c on a shared AMD EPYC 9V74 Cloud runner with a four-CPU quota. Node 24.22.3, whisper.cpp 1.8.2 CPU, ggml-base-q5_1 multilingual model, four threads, greedy best-of one, no previous context and no stochastic fallback. The model is loaded by a persistent child process on first recognition. Audio and transcripts pass through private pipes. The worker exits on Stop or after two minutes idle. No reduced audio context was enabled because the research trials showed accuracy losses. Model size is 59,707,625 bytes. Power profile and hardware thermals were uncontrolled.
+
+## Real-time synthetic command loop
+
+Run `node scripts/benchmark-turn.js /path/to/model.bin slt` and repeat with `rms`. FFmpeg Flite generates “battery status” once per voice. The script feeds 20 ms mono blocks in real time through the same speech session and parser as the bar. It measures from the last block above the speech threshold to a completed application result containing the expected simulated UPower percentage. Each voice reuses one clip, so this tests repeatability, not generalization. Cold includes worker and model start. Timing excludes UI paint, real device and OS bus latency.
+
+| Voice | Cold result | Warm results | Median    | p95       |
+| ----- | ----------- | ------------ | --------- | --------- |
+| rms   | 2,235 ms    | 10 of 10     | 1,800 ms  | 2,119 ms  |
+| slt   | Miss        | 0 of 10      | No result | No result |
+
+The slt diagnostic produced a different spelling of “battery”. Some runs overlapped other CPU work. The first worker with default temperature fallback returned 2 of 10 warm results for slt. Removing randomized retries made this failure repeatable. We retained strict parsing and declined to turn the erroneous transcript into a new alias. Any recognition change needs negative examples as well as positive examples.
+
+## Decode and parse
+
+Run `node scripts/benchmark-linux.js /path/to/model.bin`. Each setting starts a fresh worker with one cold trial followed by 20 scored clips. Two synthetic voices each read seven commands and three negatives. One phrase is Roman Urdu spoken by an English synthesizer. Both settings reuse the same clips. The clock covers already buffered PCM through recognition and parsing. It excludes endpoint detection, action dispatch and rendering. Nearest-rank timings include misses. An earlier overlapping run encountered a worker error during automatic language detection. The final harness counts errors instead of exiting on the first failure.
+
+| Language setting | Cold     | Warm median | Warm p95 | Positive misses | Wrong intents | Worker errors |
+| ---------------- | -------- | ----------- | -------- | --------------- | ------------- | ------------- |
+| English          | 1,678 ms | 1,633 ms    | 1,912 ms | 4 of 14         | 0             | 0             |
+| Automatic        | 3,957 ms | 3,347 ms    | 3,921 ms | 4 of 14         | 0             | 0             |
+
+## Routing and next experiments
+
+The bar starts local recognition after six quiet blocks (120 ms) and waits for thirteen (260 ms) before submitting. Resumed speech discards the early result. No speculative command, screenshot or provider request runs. A fresh Node process ran one cold and 1,000 warm battery queries cycling through “Battery kitni hai?”, “بیٹری کتنی ہے؟”, “बैटरी कितनी है?” and “battery status”. With a constant mocked UPower output, the engine's internal latency was 1.701 ms cold, 0.008 ms median and 0.056 ms p95. This measures parser and routing overhead only.
+
+All seven requested text examples, including “Brightness thori kam karo”, “Volume forty percent kar do”, “Brave kholo” and “Music band karo”, map to tested intents. No speech accuracy claim is made for Urdu, Hindi, code-switching or real speakers. The prior 400-trial research results are separate. Next compare actual Fedora speakers, explicit language selection, model precision and endpoint thresholds against an identical negative set before reducing model size or context.
