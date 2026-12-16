@@ -293,3 +293,32 @@ test("production driver restricts executable, environment and arguments", async 
     ),
   );
 });
+
+test("natural wording remains exact and respects level bounds", () => {
+  for (const [input, canonical] of [
+    ["open the calculator", "open calculator"],
+    ["could you mute my mic", "mute mic"],
+    ["mute my microphone", "mute microphone"],
+    ["turn the volume down", "volume down"],
+    ["set volume to forty percent", "volume 40"],
+    ["set the volume to ninety nine percent", "volume 99"],
+    ["set brightness to one hundred percent", "brightness 100"],
+    ["set volume to zero percent", "volume 0"],
+  ]) {
+    assert.ok(parse(canonical));
+    assert.deepEqual(parse(input), parse(canonical));
+  }
+  for (const unsafe of [
+    "never mute my mic",
+    "do not open the calculator",
+    "set brightness to zero percent",
+    "set volume to forty ten percent",
+    "set volume to one hundred one percent",
+    "set volume to ten or twenty percent",
+    "set volume to ninety percent and open settings",
+    "set volume to fourty percent",
+    "do not unmute my microphone",
+    "turn the microphone up then down",
+  ])
+    assert.equal(parse(unsafe), null);
+});

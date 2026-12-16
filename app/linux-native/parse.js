@@ -1,3 +1,4 @@
+const { mixedQuery } = require("./mixed-queries");
 // Only whole utterances match. Captured text never names an executable.
 const phrases = new Map();
 function register(intent, ...aliases) {
@@ -149,20 +150,48 @@ for (const [kind, names] of Object.entries(levels)) {
 register({ kind: "volume", action: "mute" }, "mute");
 register({ kind: "volume", action: "unmute" }, "unmute");
 
+// Keep this grammar anchored. Number words apply only to explicit set commands.
+const numberWords = new Map();
+"zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
+  .split(" ")
+  .forEach((word, i) => numberWords.set(word, i));
+const units = [...numberWords].slice(1, 10);
+for (const [i, tens] of "twenty thirty forty fifty sixty seventy eighty ninety"
+  .split(" ")
+  .entries()) {
+  numberWords.set(tens, 20 + i * 10);
+  for (const [word, value] of units) {
+    numberWords.set(tens + " " + word, 20 + i * 10 + value);
+  }
+}
+numberWords.set("one hundred", 100);
 function parse(text) {
+  const query = mixedQuery(text);
+  if (query) return query;
   if (
     typeof text !== "string" ||
     text.length > 160 ||
     /[^a-zA-Z0-9 %?!.\-]/.test(text)
   )
     return null;
-  const normalized = text
+  let normalized = text
     .toLowerCase()
     .trim()
     .replace(/ +/g, " ")
     .replace(/[?!.]$/, "")
     .replace(/^(?:please |can you |could you |zara )/, "")
     .replace(/ please$/, "");
+  normalized = normalized
+    .replace(/^open the calculator$/, "open calculator")
+    .replace(/^mute my (mic|microphone)$/, "mute $1")
+    .replace(/^turn the volume (up|down)$/, "volume $1")
+    .replace(
+      /^(set (?:the )?(?:volume|brightness) to )([a-z]+(?: [a-z]+)?) percent$/,
+      (full, prefix, words) =>
+        numberWords.has(words)
+          ? prefix + numberWords.get(words) + " percent"
+          : full,
+    );
   const exact = phrases.get(normalized);
   if (exact) return exact;
 

@@ -8,6 +8,7 @@ const { translate } = require("../app/i18n");
 function loadBar(options = {}) {
   const elements = new Map();
   const sent = [];
+  const processors = [];
   let emit;
   function element(id, extra = {}) {
     const classes = new Set();
@@ -99,10 +100,14 @@ function loadBar(options = {}) {
   class AudioWorkletNode {
     constructor() {
       this.port = {};
+      processors.push(this);
     }
   }
   const sandbox = {
     document,
+    setTimeout,
+    clearTimeout,
+    performance: { now: () => Date.now() },
     ResizeObserver: class {
       observe() {}
     },
@@ -137,8 +142,10 @@ function loadBar(options = {}) {
   return {
     elements,
     sent,
+    processors,
     ui: (name, data) => emit(name, data),
     showApprovalReset: sandbox.showApprovalReset,
+    renderer: sandbox,
     submit: () => elements.get("command").onsubmit({ preventDefault() {} }),
   };
 }
@@ -233,6 +240,7 @@ test("spoken preview stays out of the input draft and submitting it ends voice",
   await submit();
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0], "stop");
+  await ui("reset");
 });
 
 test("a typed draft survives partial and final previews and submits as typed", async () => {
@@ -248,6 +256,99 @@ test("a typed draft survives partial and final previews and submits as typed", a
   await submit();
   assert.deepEqual(sent, [["command", "my draft"]]);
   assert.equal(input.placeholder, "Ask Opensky…");
+  await ui("reset");
+});
+
+test("voice stops if a microphone opens but never delivers audio", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const permission = Promise.withResolvers();
+  const requested = Promise.withResolvers();
+  let stopped = 0;
+  const track = { stop: () => stopped++ };
+  const { submit, sent, ui, elements } = loadBar({
+    getUserMedia: () => {
+      requested.resolve();
+      return permission.promise;
+    },
+  });
+  const opening = submit();
+  await requested.promise;
+  t.mock.timers.tick(10000);
+  assert.equal(elements.get("state").textContent, "Starting mic…");
+  assert.equal(elements.get("stop").hidden, false);
+  assert.deepEqual(sent, []);
+  permission.resolve({
+    getTracks: () => [track],
+    getAudioTracks: () => [track],
+  });
+  await opening;
+  t.mock.timers.tick(5000);
+  assert.deepEqual(sent, [["stop", "microphone"]]);
+  await ui("reset");
+  assert.equal(stopped, 1);
+  assert.equal(elements.get("state").textContent, "");
+});
+
+test("silent PCM keeps voice active until the audio stream stalls", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { submit, processors, sent, ui, elements } = loadBar({
+    invoke: async () => ({ rate: 16000, capture: false }),
+  });
+  await submit();
+  const data = new ArrayBuffer(640);
+  t.mock.timers.tick(4000);
+  assert.equal(elements.get("state").textContent, "Starting mic…");
+  processors[0].port.onmessage({ data });
+  assert.equal(elements.get("state").textContent, "Listening");
+  t.mock.timers.tick(4999);
+  assert.deepEqual(sent, [["audio", data]]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(sent, [
+    ["audio", data],
+    ["stop", "microphone"],
+  ]);
+  await ui("reset");
+  t.mock.timers.tick(10000);
+  assert.equal(sent.length, 2);
+});
+
+test("only the current worklet can report audio or stop a restarted session", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { submit, processors, sent, ui } = loadBar();
+  await submit();
+  t.mock.timers.tick(3000);
+  await ui("reset");
+  await submit();
+  const data = new ArrayBuffer(960);
+  processors[0].onprocessorerror?.();
+  processors[0].port.onmessage({ data });
+  t.mock.timers.tick(2000);
+  processors[1].port.onmessage({ data });
+  assert.deepEqual(sent, [["audio", data]]);
+  processors[1].onprocessorerror?.();
+  processors[1].port.onmessage({ data });
+  await ui("reset");
+  assert.deepEqual(sent, [
+    ["audio", data],
+    ["stop", "microphone"],
+  ]);
+});
+
+test("voice reports a lost track or mismatched PCM without forwarding it", async () => {
+  for (const reason of ["ended", "wrongRate"]) {
+    const track = { stop() {} };
+    const { submit, processors, sent, ui } = loadBar({
+      getUserMedia: async () => ({
+        getTracks: () => [track],
+        getAudioTracks: () => [track],
+      }),
+    });
+    await submit();
+    if (reason === "ended") track.onended();
+    else processors[0].port.onmessage({ data: new ArrayBuffer(640) });
+    await ui("reset");
+    assert.deepEqual(sent, [["stop", "microphone"]]);
+  }
 });
 
 test("a second press while voice connects opens no extra microphone", async () => {
@@ -271,4 +372,123 @@ test("a second press while voice connects opens no extra microphone", async () =
   assert.deepEqual(sent, []);
   await ui("reset");
   assert.equal(stopped, 1);
+});
+
+function displayFixture(open, play = async () => {}) {
+  const { renderer, ui } = loadBar();
+  renderer.navigator.mediaDevices.getDisplayMedia = open;
+  const video = vm.runInNewContext("video", renderer);
+  video.play = play;
+  return { capture: renderer.capture, video, ui };
+}
+function fakeDisplay() {
+  const track = {
+    stops: 0,
+    stop() {
+      this.stops++;
+    },
+  };
+  return { track, getTracks: () => [track], getVideoTracks: () => [track] };
+}
+test("failed display request is shared only until rejection and a manual retry works", async () => {
+  let opens = 0;
+  const good = fakeDisplay();
+  const { capture, video } = displayFixture(async () => {
+    if (++opens === 1) throw Error("denied");
+    return good;
+  });
+  const first = capture();
+  assert.equal(first, capture());
+  await assert.rejects(first, /denied/);
+  await capture();
+  assert.equal(video.srcObject, good);
+  assert.equal(opens, 2);
+});
+test("failed playback ends the stream and permits a new request", async () => {
+  const a = fakeDisplay(),
+    b = fakeDisplay();
+  const streams = [a, b];
+  const { capture, video } = displayFixture(
+    async () => streams.shift(),
+    async () => {
+      if (streams.length) throw Error("play failed");
+    },
+  );
+  await assert.rejects(capture(), /play failed/);
+  assert.equal(a.track.stops, 1);
+  assert.equal(video.srcObject, null);
+  await capture();
+  assert.equal(video.srcObject, b);
+});
+for (const event of ["cancel", "reset", "release"]) {
+  test(
+    event +
+      " during chooser never shares the stale display with the next command",
+    async () => {
+      const old = Promise.withResolvers(),
+        a = fakeDisplay(),
+        b = fakeDisplay();
+      let count = 0;
+      const { capture, ui, video } = displayFixture(() =>
+        ++count === 1 ? old.promise : Promise.resolve(b),
+      );
+      const result = capture().then(
+        () => "ready",
+        (err) => err.message,
+      );
+      await ui(event);
+      const next = capture();
+      old.resolve(a);
+      assert.equal(await result, "Cancelled");
+      await next;
+      assert.equal(video.srcObject, b);
+      assert.equal(a.track.stops, 1);
+      assert.equal(b.track.stops, 0);
+      assert.equal(capture(), next);
+    },
+  );
+  test(
+    event +
+      " during playback startup invalidates pending frame and preserves replacement",
+    async () => {
+      const start = Promise.withResolvers(),
+        playing = Promise.withResolvers(),
+        a = fakeDisplay(),
+        b = fakeDisplay();
+      const list = [a, b];
+      const { capture, ui, video } = displayFixture(
+        async () => list.shift(),
+        async () => {
+          if (list.length) {
+            start.resolve();
+            await playing.promise;
+          }
+        },
+      );
+      const result = capture().then(
+        () => "ready",
+        (err) => err.message,
+      );
+      await start.promise;
+      await ui(event);
+      const next = capture();
+      playing.resolve();
+      assert.equal(await result, "Cancelled");
+      await next;
+      assert.equal(a.track.stops, 1);
+      assert.equal(video.srcObject, b);
+      assert.equal(b.track.stops, 0);
+    },
+  );
+}
+test("interrupting one utterance preserves the ready voice session until reset", async () => {
+  const display = fakeDisplay();
+  const { capture, ui } = displayFixture(async () => display);
+  const first = capture();
+  await first;
+  await ui("cancel");
+  assert.equal(capture(), first);
+  assert.equal(display.track.stops, 0);
+  await ui("reset");
+  assert.equal(display.track.stops, 1);
 });
