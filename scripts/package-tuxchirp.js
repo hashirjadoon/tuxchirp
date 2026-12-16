@@ -1,4 +1,4 @@
-// Build a Linux-only allowlisted ASAR. Never invoke a publisher or package scripts.
+// Stage the verified full desktop application and its local English worker.
 const fs = require("node:fs");
 const { resolve, join, dirname } = require("node:path");
 const { execFileSync } = require("node:child_process");
@@ -15,7 +15,7 @@ async function build() {
   const stage = fs.mkdtempSync(join(root, "stage-"));
   const dir = join(stage, "TuxChirp.AppDir");
   const runtime = join(dir, "opt/tuxchirp");
-  const source = join(stage, "source");
+
   const archive = join(runtime, "resources/app.asar");
   const exe = join(runtime, "tuxchirp");
   const pack = resolve("packaging/tuxchirp");
@@ -24,18 +24,35 @@ async function build() {
     fs.copyFileSync(from, to);
     fs.chmodSync(to, mode);
   };
-  fs.cpSync("node_modules/electron/dist", runtime, {
-    recursive: true,
-    filter: (path) => !path.endsWith("default_app.asar"),
-  });
-  // npm may have extracted the runtime under an owner-only umask.
-  for (const folder of [
-    runtime,
-    join(runtime, "locales"),
-    join(runtime, "resources"),
-  ])
-    fs.chmodSync(folder, 0o755);
-  fs.renameSync(join(runtime, "electron"), exe);
+  execFileSync(
+    resolve("node_modules/.bin/electron-builder"),
+    [
+      "--dir",
+      "--linux",
+      "--x64",
+      "--publish",
+      "never",
+      "--config.productName=TuxChirp",
+      "--config.electronDist=" + resolve("node_modules/electron/dist"),
+      "--config.extraMetadata.productName=TuxChirp",
+      "--config.extraMetadata.name=tuxchirp",
+      "--config.appId=app.tuxchirp.desktop",
+      "--config.linux.executableName=tuxchirp",
+      "--config.directories.output=" + join(stage, "build"),
+    ],
+    {
+      stdio: "inherit",
+      env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" },
+    },
+  );
+  fs.mkdirSync(dirname(runtime), { recursive: true });
+  fs.renameSync(join(stage, "build/linux-unpacked"), runtime);
+  const metadata = JSON.parse(asar.extractFile(archive, "package.json"));
+  assert.equal(metadata.productName, "TuxChirp");
+  assert.equal(metadata.main, "app/main.js");
+  // Only the staged build is touched. The upstream update feed is not ours.
+  for (const file of ["app-update.yml", "default_app.asar"])
+    fs.rmSync(join(runtime, "resources", file), { force: true });
   await flipFuses(exe, {
     version: FuseVersion.V1,
     [F.RunAsNode]: false,
@@ -43,45 +60,8 @@ async function build() {
     [F.EnableNodeCliInspectArguments]: false,
     [F.OnlyLoadAppFromAsar]: true,
   });
-  const files = [
-    "audio.js",
-    "speech.js",
-    "linux-native/index.js",
-    "linux-native/aliases.js",
-    "linux-native/applications.js",
-    "linux-native/mixed-queries.js",
-    "linux-native/parse.js",
-    "linux-native/packs.js",
-    "linux-native/numbers.js",
-    "tuxchirp/main.js",
-    "tuxchirp/questions.js",
-    "tuxchirp/bar.html",
-    "tuxchirp/bar.css",
-    "tuxchirp/bar.js",
-    "tuxchirp/preload.js",
-    "tuxchirp/session.js",
-    "tuxchirp/model.js",
-    "tuxchirp/speech-worker.js",
-  ];
-  for (const file of files) copy(join("app", file), join(source, file));
-  fs.writeFileSync(
-    join(source, "package.json"),
-    JSON.stringify({
-      name: "tuxchirp",
-      productName: "TuxChirp",
-      version: "0.8.0-alpha.1",
-      main: "tuxchirp/main.js",
-    }),
-  );
-  await asar.createPackage(source, archive);
-  for (const file of [...files, "package.json"])
-    assert.deepEqual(
-      asar.extractFile(archive, file),
-      fs.readFileSync(join(source, file)),
-    );
-  copy("LICENSE", join(runtime, "resources/LICENSE"));
   const { verified, models } = require("../app/tuxchirp/model");
-  const english = "tiny.en-q5_1";
+  const english = "base.en-q5_1";
   const bundled = join(runtime, "resources", english + ".bin");
   copy(join("dist/speech", english + ".bin"), bundled);
   assert.ok(
@@ -103,9 +83,7 @@ async function build() {
   );
   copy(join(pack, "tuxchirp.desktop"), join(dir, "tuxchirp.desktop"));
   copy("assets/icon.png", join(dir, "tuxchirp.png"));
-  fs.symlinkSync("opt/tuxchirp/tuxchirp", join(dir, "AppRun"));
-  const rpm = join(root, "tuxchirp-alpha.x86_64.rpm");
-  const image = join(root, "TuxChirp-alpha-x86_64.AppImage");
+  const rpm = join(root, "TuxChirp-0.8.0-0.2.alpha.x86_64.rpm");
   const options = { cwd: dir, stdio: "inherit" };
   execFileSync(
     "nfpm",
@@ -120,19 +98,12 @@ async function build() {
     ],
     options,
   );
-  const loader = resolve(process.argv[2]);
-  const digest = (file) =>
-    createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-  assert.equal(
-    digest(loader),
-    "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46",
+  execFileSync("rpm", ["-K", rpm], { stdio: "inherit" });
+  console.log(
+    createHash("sha256").update(fs.readFileSync(rpm)).digest("hex"),
+    rpm,
   );
-  execFileSync(
-    "appimagetool",
-    ["--appimage-extract-and-run", "--runtime-file", loader, dir, image],
-    { stdio: "inherit", env: { ...process.env, ARCH: "x86_64" } },
-  );
-  for (const file of [rpm, image]) console.log(digest(file), file);
+  console.log("Portable test executable", exe);
 }
 build().catch((error) => {
   console.error(error.message);
