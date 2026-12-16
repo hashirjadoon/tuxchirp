@@ -1,0 +1,205 @@
+diff --git a/app/bar.js b/app/bar.js
+index 57769aa..8e9e7bc 100644
+--- a/app/bar.js
++++ b/app/bar.js
+@@ -26,6 +26,7 @@ let voice = false,
+   recorder,
+   display,
+   opening,
++  pendingDisplay,
+   displayVersion = 0,
+   version = 0;
+ const video = document.createElement("video");
+@@ -150,6 +151,8 @@ function release() {
+ }
+ function releaseDisplay() {
+   displayVersion++;
++  pendingDisplay?.reject(Error("Cancelled"));
++  pendingDisplay = null;
+   if (recorder?.state === "recording") recorder.stop();
+   display?.getTracks().forEach((t) => t.stop());
+   display = null;
+@@ -244,7 +247,9 @@ document.onkeydown = (e) => {
+ function capture() {
+   if (opening) return opening;
+   const v = displayVersion;
+-  opening = (async () => {
++  const pending = Promise.withResolvers();
++  pendingDisplay = pending;
++  const startup = (async () => {
+     const s = await navigator.mediaDevices.getDisplayMedia({
+       video: { frameRate: 24 },
+       audio: false,
+@@ -259,7 +264,19 @@ function capture() {
+     };
+     video.srcObject = s;
+     await video.play();
++    if (v !== displayVersion) throw Error("Cancelled");
+   })();
++  // An abandoned chooser can still resolve. Its stream belongs to its generation only.
++  opening = Promise.race([startup, pending.promise]).then(
++    () => {
++      if (v !== displayVersion) throw Error("Cancelled");
++      pendingDisplay = null;
++    },
++    (error) => {
++      if (v === displayVersion) releaseDisplay();
++      throw error;
++    },
++  );
+   return opening;
+ }
+ const frameCanvas = document.createElement("canvas");
+@@ -275,7 +292,9 @@ async function media(kind, arg, fresh = false) {
+       if (current === displayVersion) releaseDisplay();
+     }
+   }
++  const generation = displayVersion;
+   await capture();
++  if (generation !== displayVersion) throw Error("Cancelled");
+   if (kind === "record") {
+     const parts = [];
+     const blob = await new Promise((resolve, reject) => {
+@@ -358,6 +377,7 @@ sky.on("ui", async (name, data) => {
+       release();
+       break;
+     case "cancel":
++      if (pendingDisplay) releaseDisplay();
+       if (recorder?.state === "recording") recorder.stop();
+       break;
+     case "media":
+diff --git a/test/bar-preview.test.js b/test/bar-preview.test.js
+index 6ff2d32..1766803 100644
+--- a/test/bar-preview.test.js
++++ b/test/bar-preview.test.js
+@@ -139,6 +139,7 @@ function loadBar(options = {}) {
+     sent,
+     ui: (name, data) => emit(name, data),
+     showApprovalReset: sandbox.showApprovalReset,
++    renderer: sandbox,
+     submit: () => elements.get("command").onsubmit({ preventDefault() {} }),
+   };
+ }
+@@ -272,3 +273,122 @@ test("a second press while voice connects opens no extra microphone", async () =
+   await ui("reset");
+   assert.equal(stopped, 1);
+ });
++
++function displayFixture(open, play = async () => {}) {
++  const { renderer, ui } = loadBar();
++  renderer.navigator.mediaDevices.getDisplayMedia = open;
++  const video = vm.runInNewContext("video", renderer);
++  video.play = play;
++  return { capture: renderer.capture, video, ui };
++}
++function fakeDisplay() {
++  const track = {
++    stops: 0,
++    stop() {
++      this.stops++;
++    },
++  };
++  return { track, getTracks: () => [track], getVideoTracks: () => [track] };
++}
++test("failed display request is shared only until rejection and a manual retry works", async () => {
++  let opens = 0;
++  const good = fakeDisplay();
++  const { capture, video } = displayFixture(async () => {
++    if (++opens === 1) throw Error("denied");
++    return good;
++  });
++  const first = capture();
++  assert.equal(first, capture());
++  await assert.rejects(first, /denied/);
++  await capture();
++  assert.equal(video.srcObject, good);
++  assert.equal(opens, 2);
++});
++test("failed playback ends the stream and permits a new request", async () => {
++  const a = fakeDisplay(),
++    b = fakeDisplay();
++  const streams = [a, b];
++  const { capture, video } = displayFixture(
++    async () => streams.shift(),
++    async () => {
++      if (streams.length) throw Error("play failed");
++    },
++  );
++  await assert.rejects(capture(), /play failed/);
++  assert.equal(a.track.stops, 1);
++  assert.equal(video.srcObject, null);
++  await capture();
++  assert.equal(video.srcObject, b);
++});
++for (const event of ["cancel", "reset", "release"]) {
++  test(
++    event +
++      " during chooser never shares the stale display with the next command",
++    async () => {
++      const old = Promise.withResolvers(),
++        a = fakeDisplay(),
++        b = fakeDisplay();
++      let count = 0;
++      const { capture, ui, video } = displayFixture(() =>
++        ++count === 1 ? old.promise : Promise.resolve(b),
++      );
++      const result = capture().then(
++        () => "ready",
++        (err) => err.message,
++      );
++      await ui(event);
++      const next = capture();
++      old.resolve(a);
++      assert.equal(await result, "Cancelled");
++      await next;
++      assert.equal(video.srcObject, b);
++      assert.equal(a.track.stops, 1);
++      assert.equal(b.track.stops, 0);
++      assert.equal(capture(), next);
++    },
++  );
++  test(
++    event +
++      " during playback startup invalidates pending frame and preserves replacement",
++    async () => {
++      const start = Promise.withResolvers(),
++        playing = Promise.withResolvers(),
++        a = fakeDisplay(),
++        b = fakeDisplay();
++      const list = [a, b];
++      const { capture, ui, video } = displayFixture(
++        async () => list.shift(),
++        async () => {
++          if (list.length) {
++            start.resolve();
++            await playing.promise;
++          }
++        },
++      );
++      const result = capture().then(
++        () => "ready",
++        (err) => err.message,
++      );
++      await start.promise;
++      await ui(event);
++      const next = capture();
++      playing.resolve();
++      assert.equal(await result, "Cancelled");
++      await next;
++      assert.equal(a.track.stops, 1);
++      assert.equal(video.srcObject, b);
++      assert.equal(b.track.stops, 0);
++    },
++  );
++}
++test("interrupting one utterance preserves the ready voice session until reset", async () => {
++  const display = fakeDisplay();
++  const { capture, ui } = displayFixture(async () => display);
++  const first = capture();
++  await first;
++  await ui("cancel");
++  assert.equal(capture(), first);
++  assert.equal(display.track.stops, 0);
++  await ui("reset");
++  assert.equal(display.track.stops, 1);
++});

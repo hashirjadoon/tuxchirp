@@ -1,0 +1,1073 @@
+diff --git a/app/bar.js b/app/bar.js
+index 57769aa..31847fd 100644
+--- a/app/bar.js
++++ b/app/bar.js
+@@ -20,12 +20,15 @@ function applyLanguage(settings) {
+   refresh();
+ }
+ let voice = false,
++  audioReady = false,
+   busy = false,
+   stream,
+   context,
++  audioTimer,
+   recorder,
+   display,
+   opening,
++  pendingDisplay,
+   displayVersion = 0,
+   version = 0;
+ const video = document.createElement("video");
+@@ -59,6 +62,12 @@ function syncResponse() {
+     !$("answer").textContent ||
+     (listeningMessage && voice && !$("identity").hidden);
+ }
++function voiceStatus() {
++  if (prefs?.liveModels?.[prefs.provider] || prefs?.provider === "minicpm")
++    return tr("Sharing mic + screen");
++  if (!audioReady) return tr("Starting mic…");
++  return wording?.listening || tr("Listening");
++}
+ function refresh() {
+   const text = !!input.value.trim();
+   $("go").hidden = !!prefs?.wayland && !text;
+@@ -72,9 +81,7 @@ function refresh() {
+   $("go").setAttribute("aria-label", $("go").title);
+   $("stop").hidden = !busy && !voice;
+   $("state").textContent = voice
+-    ? prefs?.liveModels?.[prefs.provider] || prefs?.provider === "minicpm"
+-      ? tr("Sharing mic + screen")
+-      : wording?.listening || tr("Listening")
++    ? voiceStatus()
+     : busy
+       ? wording?.working || tr("Working")
+       : "";
+@@ -150,6 +157,8 @@ function release() {
+ }
+ function releaseDisplay() {
+   displayVersion++;
++  pendingDisplay?.reject(Error("Cancelled"));
++  pendingDisplay = null;
+   if (recorder?.state === "recording") recorder.stop();
+   display?.getTracks().forEach((t) => t.stop());
+   display = null;
+@@ -159,11 +168,12 @@ function releaseDisplay() {
+ }
+ function reset() {
+   release();
++  clearTimeout(audioTimer);
+   context?.close();
+   context = null;
+   stream?.getTracks().forEach((t) => t.stop());
+   stream = null;
+-  voice = busy = false;
++  voice = audioReady = busy = false;
+   $("approval").hidden = true;
+   preview("");
+   refresh();
+@@ -182,15 +192,40 @@ async function startVoice(automatic) {
+     return;
+   }
+   stream = mic;
+-  stream.getAudioTracks()[0].onended = () => {
+-    if (stream === mic) sky.send("stop");
+-  };
+-  context = new AudioContext({ sampleRate: session.rate || 24000 });
++  function audioFailed() {
++    if (v !== version) return;
++    sky.send("stop", "microphone");
++    // Drop queued audio and release capture before the main process replies.
++    reset();
++  }
++  const track = mic.getAudioTracks()[0];
++  if (!track || track.readyState === "ended") return audioFailed();
++  track.onended = audioFailed;
++  // Even complete silence produces a block every 20 ms. Start the deadline
++  // after permission is granted, and avoid scheduling a timer per block.
++  let lastBlock = performance.now();
++  function checkAudio() {
++    if (v !== version) return;
++    const remaining = 5000 - (performance.now() - lastBlock);
++    if (remaining <= 0) return audioFailed();
++    audioTimer = setTimeout(checkAudio, remaining);
++  }
++  checkAudio();
++  const rate = session.rate || 24000;
++  context = new AudioContext({ sampleRate: rate });
+   await context.audioWorklet.addModule("audio.js");
+   if (v !== version) return;
+   const processor = new AudioWorkletNode(context, "pcm");
+-  processor.port.onmessage = (e) => {
+-    if (voice && v === version) sky.send("audio", e.data);
++  processor.onprocessorerror = audioFailed;
++  processor.port.onmessage = ({ data }) => {
++    if (!voice || v !== version) return;
++    if (data?.byteLength !== rate / 25) return audioFailed();
++    lastBlock = performance.now();
++    if (!audioReady) {
++      audioReady = true;
++      refresh();
++    }
++    sky.send("audio", data);
+   };
+   context
+     .createMediaStreamSource(stream)
+@@ -244,7 +279,9 @@ document.onkeydown = (e) => {
+ function capture() {
+   if (opening) return opening;
+   const v = displayVersion;
+-  opening = (async () => {
++  const pending = Promise.withResolvers();
++  pendingDisplay = pending;
++  const startup = (async () => {
+     const s = await navigator.mediaDevices.getDisplayMedia({
+       video: { frameRate: 24 },
+       audio: false,
+@@ -259,7 +296,19 @@ function capture() {
+     };
+     video.srcObject = s;
+     await video.play();
++    if (v !== displayVersion) throw Error("Cancelled");
+   })();
++  // An abandoned chooser can still resolve. Its stream belongs to its generation only.
++  opening = Promise.race([startup, pending.promise]).then(
++    () => {
++      if (v !== displayVersion) throw Error("Cancelled");
++      pendingDisplay = null;
++    },
++    (error) => {
++      if (v === displayVersion) releaseDisplay();
++      throw error;
++    },
++  );
+   return opening;
+ }
+ const frameCanvas = document.createElement("canvas");
+@@ -275,7 +324,9 @@ async function media(kind, arg, fresh = false) {
+       if (current === displayVersion) releaseDisplay();
+     }
+   }
++  const generation = displayVersion;
+   await capture();
++  if (generation !== displayVersion) throw Error("Cancelled");
+   if (kind === "record") {
+     const parts = [];
+     const blob = await new Promise((resolve, reject) => {
+@@ -358,6 +409,7 @@ sky.on("ui", async (name, data) => {
+       release();
+       break;
+     case "cancel":
++      if (pendingDisplay) releaseDisplay();
+       if (recorder?.state === "recording") recorder.stop();
+       break;
+     case "media":
+diff --git a/app/chat-completions.js b/app/chat-completions.js
+index 91aa893..ac6c3d5 100644
+--- a/app/chat-completions.js
++++ b/app/chat-completions.js
+@@ -1,5 +1,5 @@
+ const { conversation } = require("./conversation");
+-const { Speech } = require("./speech");
++const { Speech, noTranscript } = require("./speech");
+ const { readMessage } = require("./chat-stream");
+ const { instructions } = require("./realtime");
+ const { tool, validate, LocalCommands } = require("./commands");
+@@ -89,8 +89,8 @@ class ChatCompletions {
+         this.status("Transcribing locally…");
+         text = await this.speech.transcript(audio, turn.signal, pending);
+         if (turn.signal.aborted) return;
+-        if (text) this.partial?.(text);
+-        if (!text) return this.done("Listening…");
++        if (!text) return noTranscript(this);
++        this.partial?.(text);
+         const workflow = this.workflow?.(text);
+         if (workflow) {
+           const result = await workflow;
+diff --git a/app/codex.js b/app/codex.js
+index 49ccaf1..c06ee64 100644
+--- a/app/codex.js
++++ b/app/codex.js
+@@ -7,7 +7,7 @@ const { existsSync, realpathSync } = require("node:fs");
+ const { tool, validate, maxSteps, LocalCommands } = require("./commands");
+ const { ready, transcribe } = require("./local-services");
+ const { instructions } = require("./realtime");
+-const { Speech } = require("./speech");
++const { Speech, noTranscript } = require("./speech");
+ const { takeProviderEnvironment } = require("./providers");
+ 
+ function command() {
+@@ -284,8 +284,8 @@ class Subscription {
+       );
+       if (this.closed || g !== this.generation) return;
+       this.voiceTurn = null;
+-      if (text) this.partial?.(text);
+-      if (!text) return this.done("Listening…");
++      if (!text) return noTranscript(this);
++      this.partial?.(text);
+       const workflow = this.workflow?.(text);
+       if (workflow) {
+         const result = await workflow;
+diff --git a/app/i18n.js b/app/i18n.js
+index 92f36f7..79ad4d3 100644
+--- a/app/i18n.js
++++ b/app/i18n.js
+@@ -331,6 +331,7 @@ const korean = {
+   "Run command": "명령 실행",
+   "End voice": "음성 종료",
+   "Sharing mic + screen": "마이크 및 화면 공유 중",
++  "Starting mic…": "마이크 시작 중…",
+   Listening: "듣는 중",
+   Working: "작업 중",
+   "Tray only": "트레이에서만 열기",
+@@ -339,6 +340,10 @@ const korean = {
+   "Opensky · Listening": "Opensky · 듣는 중",
+   "Opensky · Working": "Opensky · 작업 중",
+   "Listening…": "듣는 중…",
++  "Voice stopped. Check your microphone and try again, or type a command.":
++    "음성 입력이 중지되었습니다. 마이크를 확인하고 다시 시도하거나 명령을 입력해 주세요.",
++  "Whisper didn’t recognize a command. Try again or type it.":
++    "Whisper가 명령을 인식하지 못했습니다. 다시 말하거나 직접 입력해 주세요.",
+   Done: "완료",
+   "Screenshot copied": "화면 캡처를 복사했습니다",
+   "Connecting to ChatGPT…": "ChatGPT 연결 중…",
+@@ -703,6 +708,7 @@ const simplifiedChinese = {
+   "Run command": "执行指令",
+   "End voice": "结束语音",
+   "Sharing mic + screen": "正在共享麦克风和屏幕",
++  "Starting mic…": "正在启动麦克风…",
+   Listening: "正在监听",
+   Working: "正在处理",
+   "Tray only": "仅通过托盘打开",
+@@ -711,6 +717,10 @@ const simplifiedChinese = {
+   "Opensky · Listening": "Opensky · 正在监听",
+   "Opensky · Working": "Opensky · 正在处理",
+   "Listening…": "正在监听…",
++  "Voice stopped. Check your microphone and try again, or type a command.":
++    "语音输入已停止。请检查麦克风后重试，或输入指令。",
++  "Whisper didn’t recognize a command. Try again or type it.":
++    "Whisper 未能识别指令。请再说一次或输入指令。",
+   Done: "已完成",
+   "Screenshot copied": "已复制截图",
+   "Connecting to ChatGPT…": "正在连接 ChatGPT…",
+@@ -1176,6 +1186,7 @@ const traditionalChinese = {
+   "Run command": "執行指令",
+   "End voice": "結束語音",
+   "Sharing mic + screen": "正在分享麥克風與螢幕",
++  "Starting mic…": "正在啟動麥克風…",
+   Listening: "正在聆聽",
+   Working: "正在處理",
+   "Tray only": "僅從系統匣開啟",
+@@ -1184,6 +1195,10 @@ const traditionalChinese = {
+   "Opensky · Listening": "Opensky · 正在聆聽",
+   "Opensky · Working": "Opensky · 正在處理",
+   "Listening…": "正在聆聽…",
++  "Voice stopped. Check your microphone and try again, or type a command.":
++    "語音輸入已停止。請檢查麥克風後再試一次，或輸入指令。",
++  "Whisper didn’t recognize a command. Try again or type it.":
++    "Whisper 無法辨識指令。請再說一次或輸入指令。",
+   Done: "已完成",
+   "Screenshot copied": "已複製螢幕截圖",
+   "Connecting to ChatGPT…": "正在連線至 ChatGPT…",
+diff --git a/app/linux-native/mixed-queries.js b/app/linux-native/mixed-queries.js
+new file mode 100644
+index 0000000..a0dd396
+--- /dev/null
++++ b/app/linux-native/mixed-queries.js
+@@ -0,0 +1,70 @@
++// Only fixed read-only queries or cancel. Never pass arbitrary transliteration to the executor.
++const queries = new Map();
++function add(intent, aliases) {
++  const frozen = Object.freeze(intent);
++  for (const alias of aliases) {
++    const key = alias.normalize("NFC");
++    if (queries.has(key)) throw new Error("Duplicate query alias");
++    queries.set(key, frozen);
++  }
++}
++add({ kind: "battery" }, [
++  "بیٹری کتنی ہے",
++  "بیٹری کتنی باقی ہے",
++  "بیٹری بتاؤ",
++  "battery کتنی ہے",
++  "बैटरी कितनी है",
++  "बैटरी कितनी बची है",
++  "battery कितनी है",
++  "बैटरी बताओ",
++  "battery kitni bachi hai",
++  "battery kitni baqi hai",
++  "battery kitnee hai",
++  "battery kitni hai",
++  "battery ka status batao",
++  "بیٹری کا status بتاؤ",
++]);
++add({ kind: "volume", action: "get" }, [
++  "آواز کتنی ہے",
++  "والیوم کتنا ہے",
++  "volume کتنا ہے",
++  "آواز کا لیول بتاؤ",
++  "आवाज़ कितनी है",
++  "आवाज कितनी है",
++  "वॉल्यूम कितना है",
++  "volume कितना है",
++  "volume kitna hai",
++  "volume level batao",
++  "awaaz kitni hai",
++]);
++add({ kind: "brightness", action: "get" }, [
++  "روشنی کتنی ہے",
++  "brightness کتنی ہے",
++  "برائٹنس کتنی ہے",
++  "ब्राइटनेस कितनी है",
++  "brightness कितनी है",
++  "रोशनी कितनी है",
++  "screen ki brightness kitni hai",
++  "brightness kitni hai",
++]);
++add({ kind: "cancel" }, [
++  "رک جاؤ",
++  "رہنے دو",
++  "کینسل کرو",
++  "cancel کرو",
++  "रुक जाओ",
++  "रहने दो",
++  "cancel करो",
++  "ruk jao",
++]);
++function mixedQuery(text) {
++  if (typeof text !== "string" || text.length > 160) return null;
++  const key = text
++    .normalize("NFC")
++    .toLowerCase()
++    .replace(/ +/g, " ")
++    .replace(/^ | $/g, "")
++    .replace(/[.?!؟۔।]$/u, "");
++  return queries.get(key) || null;
++}
++module.exports = { mixedQuery };
+diff --git a/app/linux-native/parse.js b/app/linux-native/parse.js
+index 674bda4..3c0b9cf 100644
+--- a/app/linux-native/parse.js
++++ b/app/linux-native/parse.js
+@@ -1,3 +1,4 @@
++const { mixedQuery } = require("./mixed-queries");
+ // Only whole utterances match. Captured text never names an executable.
+ const phrases = new Map();
+ function register(intent, ...aliases) {
+@@ -149,20 +150,48 @@ for (const [kind, names] of Object.entries(levels)) {
+ register({ kind: "volume", action: "mute" }, "mute");
+ register({ kind: "volume", action: "unmute" }, "unmute");
+ 
++// Keep this grammar anchored. Number words apply only to explicit set commands.
++const numberWords = new Map();
++"zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
++  .split(" ")
++  .forEach((word, i) => numberWords.set(word, i));
++const units = [...numberWords].slice(1, 10);
++for (const [i, tens] of "twenty thirty forty fifty sixty seventy eighty ninety"
++  .split(" ")
++  .entries()) {
++  numberWords.set(tens, 20 + i * 10);
++  for (const [word, value] of units) {
++    numberWords.set(tens + " " + word, 20 + i * 10 + value);
++  }
++}
++numberWords.set("one hundred", 100);
+ function parse(text) {
++  const query = mixedQuery(text);
++  if (query) return query;
+   if (
+     typeof text !== "string" ||
+     text.length > 160 ||
+     /[^a-zA-Z0-9 %?!.\-]/.test(text)
+   )
+     return null;
+-  const normalized = text
++  let normalized = text
+     .toLowerCase()
+     .trim()
+     .replace(/ +/g, " ")
+     .replace(/[?!.]$/, "")
+     .replace(/^(?:please |can you |could you |zara )/, "")
+     .replace(/ please$/, "");
++  normalized = normalized
++    .replace(/^open the calculator$/, "open calculator")
++    .replace(/^mute my (mic|microphone)$/, "mute $1")
++    .replace(/^turn the volume (up|down)$/, "volume $1")
++    .replace(
++      /^(set (?:the )?(?:volume|brightness) to )([a-z]+(?: [a-z]+)?) percent$/,
++      (full, prefix, words) =>
++        numberWords.has(words)
++          ? prefix + numberWords.get(words) + " percent"
++          : full,
++    );
+   const exact = phrases.get(normalized);
+   if (exact) return exact;
+ 
+diff --git a/app/local-vision.js b/app/local-vision.js
+index 054cc3f..8e9edb1 100644
+--- a/app/local-vision.js
++++ b/app/local-vision.js
+@@ -3,7 +3,7 @@ const { LocalCommands, validate, tool } = require("./commands");
+ const { pointTarget } = require("./controls/map");
+ const { instructions } = require("./realtime");
+ 
+-const { Speech } = require("./speech");
++const { Speech, noTranscript } = require("./speech");
+ const {
+   endpoint,
+   ready,
+@@ -93,20 +93,26 @@ class LocalVision {
+           think: false,
+           options: { temperature: 0, num_predict: point ? 80 : 384 },
+         };
++    const requestSignal = AbortSignal.any([
++      signal,
++      AbortSignal.timeout(modelTimeout),
++    ]);
++    const requestError = (error) =>
++      timeoutError(
++        requestSignal.reason ?? error,
++        signal,
++        modelTimeout,
++        "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.",
++        this.tr,
++      );
+     const response = await this.request(url, {
+       method: "POST",
+       redirect: "error",
+-      signal: AbortSignal.any([signal, AbortSignal.timeout(modelTimeout)]),
++      signal: requestSignal,
+       headers: { "Content-Type": "application/json" },
+       body: JSON.stringify(body),
+     }).catch((error) => {
+-      throw timeoutError(
+-        error,
+-        signal,
+-        modelTimeout,
+-        "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.",
+-        this.tr,
+-      );
++      throw requestError(error);
+     });
+     if (!response.ok)
+       throw Error(
+@@ -118,7 +124,9 @@ class LocalVision {
+     let data;
+     try {
+       data = await response.json();
+-    } catch {
++    } catch (error) {
++      if (requestSignal.aborted || error?.name === "TimeoutError")
++        throw requestError(error);
+       throw Error("Invalid local model response.");
+     }
+     const choice = data?.choices?.[0];
+@@ -146,8 +154,8 @@ class LocalVision {
+         this.status("Transcribing locally…");
+         text = await this.speech.transcript(audio, signal, pending);
+         if (signal.aborted) return;
+-        if (text) this.partial?.(text);
+-        if (!text) return this.done("Listening…");
++        if (!text) return noTranscript(this);
++        this.partial?.(text);
+         const workflow = this.workflow?.(text);
+         if (workflow) {
+           const result = await workflow;
+diff --git a/app/main.js b/app/main.js
+index 4a8318c..a00a1cc 100644
+--- a/app/main.js
++++ b/app/main.js
+@@ -1083,7 +1083,15 @@ ipcMain.on("resize", (event, height, settings) => {
+   showingSettings = settings;
+   position(height);
+ });
+-ipcMain.on("stop", () => stop());
++ipcMain.on("stop", (event, reason) => {
++  if (event.sender === bar?.webContents && reason === "microphone")
++    return stop(
++      tr(
++        "Voice stopped. Check your microphone and try again, or type a command.",
++      ),
++    );
++  stop();
++});
+ ipcMain.on("quit", (event) => {
+   if (event.sender === bar?.webContents) app.quit();
+ });
+diff --git a/app/speech.js b/app/speech.js
+index 999f241..909683e 100644
+--- a/app/speech.js
++++ b/app/speech.js
+@@ -20,6 +20,12 @@ function isLoud(data) {
+   for (let i = 0; i < data.length; i += 2) power += data.readInt16LE(i) ** 2;
+   return power > (data.length / 2) * 380 ** 2;
+ }
++function noTranscript(client) {
++  // Clear any provisional words so they don't look like an accepted command.
++  client.partial?.("");
++  const message = "Whisper didn’t recognize a command. Try again or type it.";
++  client.done(client.tr?.(message) ?? message);
++}
+ class Speech {
+   constructor(start, submit, prepare, rate = 24000) {
+     this.rate = rate;
+@@ -140,4 +146,4 @@ class Speech {
+     }
+   }
+ }
+-module.exports = { Speech, wave, isLoud };
++module.exports = { Speech, wave, isLoud, noTranscript };
+diff --git a/docs/local.md b/docs/local.md
+index 3de013d..4c73935 100644
+--- a/docs/local.md
++++ b/docs/local.md
+@@ -59,6 +59,10 @@ Allow microphone access and try “scroll down” in a test window. With Ollama
+ 
+ Whisper can mishear you. A spoken command can click or type as soon as it’s recognized. Stay at the keyboard and use **Stop** to end listening.
+ 
++**If voice seems stuck**, press **Stop** and type `label Hello`. If the label appears, check **Whisper ready** and try speaking again. In source builds after 0.8.0, the bar shows **Starting mic…** until the first audio arrives. Check for a microphone permission prompt if it stays there.
++
++If the microphone disconnects or stops delivering audio for five seconds, Opensky ends the session and releases screen sharing. A quiet room is fine. If Whisper receives audio but can’t recognize a command, Opensky keeps listening and lets you try again or type it.
++
+ If starting voice fails, the bar distinguishes an unreachable Whisper server, a timeout and a service that did not report ready. The `127.0.0.1` address is on your computer, not a download link. Choose **Local setup guide** for installation instructions or **Refresh** to check only Whisper’s `/health` endpoint. Refresh does not start listening or capture your screen. When Whisper is ready, press the microphone to start, or keep typing.
+ 
+ On Windows, if the bar keeps focus when voice starts, Opensky briefly hides it and shows it again without activating it. If Opensky cannot confirm that focus returned to the intended window, it pauses before opening the microphone. Select the target window and try again. Returning to the bar during a command still pauses it.
+diff --git a/scripts/smoke.js b/scripts/smoke.js
+index ab6c067..b7d8d30 100644
+--- a/scripts/smoke.js
++++ b/scripts/smoke.js
+@@ -1103,6 +1103,30 @@ app
+     await check('voice && stream && context?.state==="running"');
+     await run('$("stop").click()');
+     await check("!voice && !stream && !context");
++    // Losing the microphone must also end sharing and leave typing usable.
++    await run("beginVoice()");
++    await run(`(async () => {
++      const canvas = document.createElement("canvas");
++      const screen = canvas.captureStream(1);
++      const original = navigator.mediaDevices.getDisplayMedia;
++      try {
++        navigator.mediaDevices.getDisplayMedia = async () => screen;
++        window.sharedTrack = screen.getVideoTracks()[0];
++        canvas.getContext("2d").fillRect(0, 0, 10, 10);
++        await capture();
++      } finally {
++        navigator.mediaDevices.getDisplayMedia = original;
++      }
++    })()`);
++    await check('voice && display && window.sharedTrack.readyState==="live"');
++    await run('stream.getAudioTracks()[0].dispatchEvent(new Event("ended"))');
++    await check(
++      '!voice && !stream && !context && !display && window.sharedTrack.readyState==="ended" && !$("response").hidden && $("answer").textContent.includes("Check your microphone")',
++    );
++    await send("label Hello");
++    await waitForLabel("Hello");
++    await check('!voice && !busy && $("answer").textContent==="Done"');
++    console.log("Lost microphone ends sharing and leaves typing available");
+     // Exercise both Live sample rates through the actual renderer worklet.
+     for (const [provider, sampleRate] of [
+       ["gemini", 16000],
+diff --git a/test/bar-preview.test.js b/test/bar-preview.test.js
+index 6ff2d32..66a5e9b 100644
+--- a/test/bar-preview.test.js
++++ b/test/bar-preview.test.js
+@@ -8,6 +8,7 @@ const { translate } = require("../app/i18n");
+ function loadBar(options = {}) {
+   const elements = new Map();
+   const sent = [];
++  const processors = [];
+   let emit;
+   function element(id, extra = {}) {
+     const classes = new Set();
+@@ -99,10 +100,14 @@ function loadBar(options = {}) {
+   class AudioWorkletNode {
+     constructor() {
+       this.port = {};
++      processors.push(this);
+     }
+   }
+   const sandbox = {
+     document,
++    setTimeout,
++    clearTimeout,
++    performance: { now: () => Date.now() },
+     ResizeObserver: class {
+       observe() {}
+     },
+@@ -137,8 +142,10 @@ function loadBar(options = {}) {
+   return {
+     elements,
+     sent,
++    processors,
+     ui: (name, data) => emit(name, data),
+     showApprovalReset: sandbox.showApprovalReset,
++    renderer: sandbox,
+     submit: () => elements.get("command").onsubmit({ preventDefault() {} }),
+   };
+ }
+@@ -233,6 +240,7 @@ test("spoken preview stays out of the input draft and submitting it ends voice",
+   await submit();
+   assert.equal(sent.length, 1);
+   assert.equal(sent[0][0], "stop");
++  await ui("reset");
+ });
+ 
+ test("a typed draft survives partial and final previews and submits as typed", async () => {
+@@ -248,6 +256,99 @@ test("a typed draft survives partial and final previews and submits as typed", a
+   await submit();
+   assert.deepEqual(sent, [["command", "my draft"]]);
+   assert.equal(input.placeholder, "Ask Opensky…");
++  await ui("reset");
++});
++
++test("voice stops if a microphone opens but never delivers audio", async (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
++  const permission = Promise.withResolvers();
++  const requested = Promise.withResolvers();
++  let stopped = 0;
++  const track = { stop: () => stopped++ };
++  const { submit, sent, ui, elements } = loadBar({
++    getUserMedia: () => {
++      requested.resolve();
++      return permission.promise;
++    },
++  });
++  const opening = submit();
++  await requested.promise;
++  t.mock.timers.tick(10000);
++  assert.equal(elements.get("state").textContent, "Starting mic…");
++  assert.equal(elements.get("stop").hidden, false);
++  assert.deepEqual(sent, []);
++  permission.resolve({
++    getTracks: () => [track],
++    getAudioTracks: () => [track],
++  });
++  await opening;
++  t.mock.timers.tick(5000);
++  assert.deepEqual(sent, [["stop", "microphone"]]);
++  await ui("reset");
++  assert.equal(stopped, 1);
++  assert.equal(elements.get("state").textContent, "");
++});
++
++test("silent PCM keeps voice active until the audio stream stalls", async (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
++  const { submit, processors, sent, ui, elements } = loadBar({
++    invoke: async () => ({ rate: 16000, capture: false }),
++  });
++  await submit();
++  const data = new ArrayBuffer(640);
++  t.mock.timers.tick(4000);
++  assert.equal(elements.get("state").textContent, "Starting mic…");
++  processors[0].port.onmessage({ data });
++  assert.equal(elements.get("state").textContent, "Listening");
++  t.mock.timers.tick(4999);
++  assert.deepEqual(sent, [["audio", data]]);
++  t.mock.timers.tick(1);
++  assert.deepEqual(sent, [
++    ["audio", data],
++    ["stop", "microphone"],
++  ]);
++  await ui("reset");
++  t.mock.timers.tick(10000);
++  assert.equal(sent.length, 2);
++});
++
++test("only the current worklet can report audio or stop a restarted session", async (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
++  const { submit, processors, sent, ui } = loadBar();
++  await submit();
++  t.mock.timers.tick(3000);
++  await ui("reset");
++  await submit();
++  const data = new ArrayBuffer(960);
++  processors[0].onprocessorerror?.();
++  processors[0].port.onmessage({ data });
++  t.mock.timers.tick(2000);
++  processors[1].port.onmessage({ data });
++  assert.deepEqual(sent, [["audio", data]]);
++  processors[1].onprocessorerror?.();
++  processors[1].port.onmessage({ data });
++  await ui("reset");
++  assert.deepEqual(sent, [
++    ["audio", data],
++    ["stop", "microphone"],
++  ]);
++});
++
++test("voice reports a lost track or mismatched PCM without forwarding it", async () => {
++  for (const reason of ["ended", "wrongRate"]) {
++    const track = { stop() {} };
++    const { submit, processors, sent, ui } = loadBar({
++      getUserMedia: async () => ({
++        getTracks: () => [track],
++        getAudioTracks: () => [track],
++      }),
++    });
++    await submit();
++    if (reason === "ended") track.onended();
++    else processors[0].port.onmessage({ data: new ArrayBuffer(640) });
++    await ui("reset");
++    assert.deepEqual(sent, [["stop", "microphone"]]);
++  }
+ });
+ 
+ test("a second press while voice connects opens no extra microphone", async () => {
+@@ -272,3 +373,122 @@ test("a second press while voice connects opens no extra microphone", async () =
+   await ui("reset");
+   assert.equal(stopped, 1);
+ });
++
++function displayFixture(open, play = async () => {}) {
++  const { renderer, ui } = loadBar();
++  renderer.navigator.mediaDevices.getDisplayMedia = open;
++  const video = vm.runInNewContext("video", renderer);
++  video.play = play;
++  return { capture: renderer.capture, video, ui };
++}
++function fakeDisplay() {
++  const track = {
++    stops: 0,
++    stop() {
++      this.stops++;
++    },
++  };
++  return { track, getTracks: () => [track], getVideoTracks: () => [track] };
++}
++test("failed display request is shared only until rejection and a manual retry works", async () => {
++  let opens = 0;
++  const good = fakeDisplay();
++  const { capture, video } = displayFixture(async () => {
++    if (++opens === 1) throw Error("denied");
++    return good;
++  });
++  const first = capture();
++  assert.equal(first, capture());
++  await assert.rejects(first, /denied/);
++  await capture();
++  assert.equal(video.srcObject, good);
++  assert.equal(opens, 2);
++});
++test("failed playback ends the stream and permits a new request", async () => {
++  const a = fakeDisplay(),
++    b = fakeDisplay();
++  const streams = [a, b];
++  const { capture, video } = displayFixture(
++    async () => streams.shift(),
++    async () => {
++      if (streams.length) throw Error("play failed");
++    },
++  );
++  await assert.rejects(capture(), /play failed/);
++  assert.equal(a.track.stops, 1);
++  assert.equal(video.srcObject, null);
++  await capture();
++  assert.equal(video.srcObject, b);
++});
++for (const event of ["cancel", "reset", "release"]) {
++  test(
++    event +
++      " during chooser never shares the stale display with the next command",
++    async () => {
++      const old = Promise.withResolvers(),
++        a = fakeDisplay(),
++        b = fakeDisplay();
++      let count = 0;
++      const { capture, ui, video } = displayFixture(() =>
++        ++count === 1 ? old.promise : Promise.resolve(b),
++      );
++      const result = capture().then(
++        () => "ready",
++        (err) => err.message,
++      );
++      await ui(event);
++      const next = capture();
++      old.resolve(a);
++      assert.equal(await result, "Cancelled");
++      await next;
++      assert.equal(video.srcObject, b);
++      assert.equal(a.track.stops, 1);
++      assert.equal(b.track.stops, 0);
++      assert.equal(capture(), next);
++    },
++  );
++  test(
++    event +
++      " during playback startup invalidates pending frame and preserves replacement",
++    async () => {
++      const start = Promise.withResolvers(),
++        playing = Promise.withResolvers(),
++        a = fakeDisplay(),
++        b = fakeDisplay();
++      const list = [a, b];
++      const { capture, ui, video } = displayFixture(
++        async () => list.shift(),
++        async () => {
++          if (list.length) {
++            start.resolve();
++            await playing.promise;
++          }
++        },
++      );
++      const result = capture().then(
++        () => "ready",
++        (err) => err.message,
++      );
++      await start.promise;
++      await ui(event);
++      const next = capture();
++      playing.resolve();
++      assert.equal(await result, "Cancelled");
++      await next;
++      assert.equal(a.track.stops, 1);
++      assert.equal(video.srcObject, b);
++      assert.equal(b.track.stops, 0);
++    },
++  );
++}
++test("interrupting one utterance preserves the ready voice session until reset", async () => {
++  const display = fakeDisplay();
++  const { capture, ui } = displayFixture(async () => display);
++  const first = capture();
++  await first;
++  await ui("cancel");
++  assert.equal(capture(), first);
++  assert.equal(display.track.stops, 0);
++  await ui("reset");
++  assert.equal(display.track.stops, 1);
++});
+diff --git a/test/early-transcription.test.js b/test/early-transcription.test.js
+index ab596cf..437d28b 100644
+--- a/test/early-transcription.test.js
++++ b/test/early-transcription.test.js
+@@ -41,6 +41,38 @@ function setup(Client, recognize) {
+ }
+ 
+ for (const Client of [LocalVision, Vercel, CustomGateway]) {
++  test(
++    Client.name +
++      " explains an empty Whisper result and accepts the next command",
++    async () => {
++      const { client, input, actions, signals, errors } = setup(Client, (n) =>
++        n === 1 ? "[BLANK_AUDIO]" : n === 2 ? "   " : "Scroll down.",
++      );
++      const replies = [],
++        previews = [];
++      client.done = (text) => replies.push(text);
++      client.partial = (text) => previews.push(text);
++      input(12);
++      await tick();
++      assert.deepEqual(replies, []);
++      input(1);
++      await tick();
++      assert.equal(signals.length, 2);
++      assert.deepEqual(actions, []);
++      assert.deepEqual(replies, [
++        "Whisper didn’t recognize a command. Try again or type it.",
++      ]);
++      assert.deepEqual(previews, [""]);
++
++      input(10, true);
++      input(13);
++      await tick();
++      assert.deepEqual(previews, ["", "Scroll down"]);
++      assert.deepEqual(actions, [{ action: "scroll", dy: 600 }]);
++      assert.deepEqual(errors, []);
++    },
++  );
++
+   test(
+     Client.name + " transcribes locally during the pause and waits to act",
+     async () => {
+diff --git a/test/linux-native.test.js b/test/linux-native.test.js
+index 49c62ae..0386bc3 100644
+--- a/test/linux-native.test.js
++++ b/test/linux-native.test.js
+@@ -293,3 +293,32 @@ test("production driver restricts executable, environment and arguments", async
+     ),
+   );
+ });
++
++test("natural wording remains exact and respects level bounds", () => {
++  for (const [input, canonical] of [
++    ["open the calculator", "open calculator"],
++    ["could you mute my mic", "mute mic"],
++    ["mute my microphone", "mute microphone"],
++    ["turn the volume down", "volume down"],
++    ["set volume to forty percent", "volume 40"],
++    ["set the volume to ninety nine percent", "volume 99"],
++    ["set brightness to one hundred percent", "brightness 100"],
++    ["set volume to zero percent", "volume 0"],
++  ]) {
++    assert.ok(parse(canonical));
++    assert.deepEqual(parse(input), parse(canonical));
++  }
++  for (const unsafe of [
++    "never mute my mic",
++    "do not open the calculator",
++    "set brightness to zero percent",
++    "set volume to forty ten percent",
++    "set volume to one hundred one percent",
++    "set volume to ten or twenty percent",
++    "set volume to ninety percent and open settings",
++    "set volume to fourty percent",
++    "do not unmute my microphone",
++    "turn the microphone up then down",
++  ])
++    assert.equal(parse(unsafe), null);
++});
+diff --git a/test/local-vision.test.js b/test/local-vision.test.js
+index 0bd36bd..90936cb 100644
+--- a/test/local-vision.test.js
++++ b/test/local-vision.test.js
+@@ -75,6 +75,43 @@ test("LocalVision explains a local model timeout instead of the abort message",
+   assert.deepEqual(done, []);
+ });
+ 
++for (const provider of ["ollama", "studio"]) {
++  test(
++    provider + " reports a timeout while reading a typed reply",
++    async (t) => {
++      const deadline = new AbortController();
++      const timeout = AbortSignal.timeout;
++      t.mock.method(AbortSignal, "timeout", (ms) =>
++        ms === 120000 ? deadline.signal : timeout(ms),
++      );
++      let requestSignal;
++      const { client, errors, done } = setup(
++        { provider, model: provider === "studio" ? "Qwen 4+test" : "test" },
++        async (url, options) => {
++          if (url.endsWith("/v1/models")) return studioInfo();
++          if (url.endsWith("/api/show"))
++            return ok({ capabilities: ["vision"] });
++          requestSignal = options.signal;
++          return {
++            ok: true,
++            async json() {
++              // The body reader can throw AbortError even when the combined
++              // request signal still carries the original timeout reason.
++              deadline.abort(new DOMException("deadline", "TimeoutError"));
++              throw new DOMException("aborted", "AbortError");
++            },
++          };
++        },
++      );
++      await client.ask("Describe this page");
++      assert.equal(requestSignal.reason, deadline.signal.reason);
++      assert.equal(errors.length, 1);
++      assert.match(errors[0], /local model took more than 120 seconds/);
++      assert.deepEqual(done, []);
++    },
++  );
++}
++
+ test("LocalVision accepts completed replies with or without a stop reason", async () => {
+   const message = { content: "[120,190]" };
+   for (const reply of [
+diff --git a/test/mixed-queries.test.js b/test/mixed-queries.test.js
+new file mode 100644
+index 0000000..1f00455
+--- /dev/null
++++ b/test/mixed-queries.test.js
+@@ -0,0 +1,78 @@
++const { test } = require("node:test");
++const assert = require("node:assert/strict");
++const { parse } = require("../app/linux-native");
++for (const [expected, examples] of [
++  [
++    { kind: "battery" },
++    [
++      "بیٹری کتنی ہے؟",
++      "battery کتنی ہے",
++      "बैटरी कितनी है।",
++      "Battery कितनी है?",
++      "battery kitnee hai",
++      "battery kitni hai",
++      "battery kitni baqi hai",
++      "بیٹری کا status بتاؤ",
++      "battery status",
++    ],
++  ],
++  [
++    { kind: "volume", action: "get" },
++    [
++      "آواز کتنی ہے؟",
++      "volume کتنا ہے",
++      "आवाज़ कितनी है",
++      "volume कितना है",
++      "volume kitna hai",
++      "volume level batao",
++      "check volume",
++    ],
++  ],
++  [
++    { kind: "brightness", action: "get" },
++    [
++      "روشنی کتنی ہے۔",
++      "brightness کتنی ہے",
++      "ब्राइटनेस कितनी है",
++      "brightness कितनी है",
++      "screen ki brightness kitni hai",
++      "brightness kitni hai",
++      "check brightness",
++    ],
++  ],
++  [
++    { kind: "cancel" },
++    ["رک جاؤ", "cancel کرو", "रुक जाओ", "cancel करो", "ruk jao", "cancel"],
++  ],
++  [
++    null,
++    [
++      "بیٹری مت بتاؤ",
++      "बीच में बैटरी कितनी है",
++      "don't cancel",
++      "رک جاؤ اور کھولو",
++      "volume کتنا ہے اور بند کرو",
++      "volume कितना है और खोलो",
++      "battery کتنی ہے\n",
++      "battery کتنی ہے\u202e",
++      "battery\u200b कितनी है",
++      "battery kitni hai and stop",
++      "volume kitna hai 50",
++      "آواز کم کرو",
++      "वॉल्यूम बढ़ाओ",
++      "بیٹری کتنی ہے??",
++      "بیٹری کتنی ہے".repeat(25),
++      "ब्राइटनेस कितनी नहीं है",
++      "'cancel کرو'",
++      "رک\tجاؤ",
++      "volume کتنی ہے;",
++      "battery कितनी है/",
++      "battery kitni hai mat batao",
++    ],
++  ],
++]) {
++  for (const text of examples)
++    test("mixed query " + JSON.stringify(text), () =>
++      assert.deepEqual(parse(text), expected),
++    );
++}
+diff --git a/test/subscription.test.js b/test/subscription.test.js
+index e48175a..d6f2a1d 100644
+--- a/test/subscription.test.js
++++ b/test/subscription.test.js
+@@ -239,6 +239,18 @@ function withWhisper(recognize, Transport = VisionOnly) {
+   };
+   return { bot, events, signals, push };
+ }
++test("ChatGPT explains unrecognized local speech without sending a turn", async () => {
++  const { bot, events, push } = withWhisper(() => "[BLANK_AUDIO]");
++  const { translate } = require("../app/i18n");
++  bot.tr = (text) => translate("zh-Hans", text);
++  await bot.voiceReady();
++  push(10, true);
++  push(13);
++  await tick();
++  assert.deepEqual(events, ["Whisper 未能识别指令。请再说一次或输入指令。"]);
++  assert(!bot.server.messages.some((m) => m.method === "turn/start"));
++});
++
+ test("ChatGPT reports a local Whisper deadline without starting another request", async () => {
+   const { bot, events, signals, push } = withWhisper(() => {
+     throw new DOMException("deadline", "TimeoutError");
