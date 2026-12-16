@@ -6,6 +6,8 @@
 
 The bar starts the persistent worker as the microphone opens. A tentative decode begins after 80 ms of quiet in Fast mode. Continued speech invalidates it. The session waits for 360 ms of quiet before routing and requires approval for changes. A longer mid-command pause can still split a sentence. Always inspect the proposed target. In short English Fast mode the worker discards output at the 24-token limit. For clips up to four seconds it retries once using the entire clip with silence padding and a smaller audio context. There is no forced vocabulary or fuzzy command matching.
 
+The final 88-turn English replay on the existing synthetic evaluation list reached 479 ms warm median and 855 ms p95, with a 494 ms first turn. Only 26/64 supported samples matched (40.63%). The other 38 were rejected. All 24 negatives were rejected, with zero wrong intents, early releases or missing endpoints. Some trials overlapped tests and packaging. The latency targets passed on this run and the accuracy target failed.
+
 ### Calculator and real speech
 
 Run from the checkout with the built worker and weights. The calculator probe requires FFmpeg with Flite and eSpeak NG. The recording suites require the corresponding local datasets.
