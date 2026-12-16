@@ -109,3 +109,22 @@ select {
   width: 100%;
   margin: 4px 0;
 }
+#setup label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#setup select {
+  width: 62%;
+}
+meter {
+  display: block;
+  width: 100%;
+  height: 20px;
+  margin: 10px 0;
+}
+output {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #83edbd;
+}

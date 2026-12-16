@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("chirp", {
-  setup: () => ipcRenderer.invoke("setup"),
+  setup: (selection) => ipcRenderer.invoke("setup", selection),
   model: (action) => ipcRenderer.invoke("model", action),
   listen: (language, test) => ipcRenderer.invoke("listen", language, test),
   audio: (id, data) => ipcRenderer.send("audio", id, data),

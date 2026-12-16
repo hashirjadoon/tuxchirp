@@ -11,6 +11,7 @@ async function run() {
   const worker = new SpeechWorker(
     resolve("dist/speech/tuxchirp-speech"),
     resolve(process.argv[2]),
+    process.argv[4] || "balanced",
   );
   const voice = process.argv[3] || "slt";
   if (!["slt", "rms"].includes(voice)) throw Error("Unknown synthetic voice");

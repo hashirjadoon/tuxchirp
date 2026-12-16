@@ -5,16 +5,29 @@ const { pathToFileURL } = require("node:url");
 const { createEngine } = require("../linux-native");
 const { createSession } = require("./session");
 const { SpeechWorker } = require("./speech-worker");
-const { download, verified, install } = require("./model");
+const { download, verified, install, models, preferences } = require("./model");
 app.setName("TuxChirp");
 app.enableSandbox();
 const page = join(__dirname, "bar.html");
-const model = join(app.getPath("userData"), "base-q5_1.bin");
+const folder = app.getPath("userData");
+const config = join(folder, "speech.json");
+let prefs;
+try {
+  prefs = preferences(JSON.parse(fs.readFileSync(config, "utf8")));
+} catch {}
+prefs ??= {
+  model: fs.existsSync(join(folder, "base-q5_1.bin"))
+    ? "base-q5_1"
+    : "tiny-q5_1",
+  language: "en",
+  profile: "fast",
+};
+let model = join(folder, prefs.model + ".bin");
 const binary = join(
   app.isPackaged ? process.resourcesPath : join(__dirname, "../../dist/speech"),
   "tuxchirp-speech",
 );
-const worker = new SpeechWorker(binary, model);
+const worker = new SpeechWorker(binary, model, prefs.profile);
 let bar,
   mic,
   operation,
@@ -99,11 +112,26 @@ function dependencies() {
   }
   return missing;
 }
-ipcMain.handle("setup", async (event) => {
+ipcMain.handle("setup", async (event, selection) => {
   if (!allowed(event)) return;
+  if (selection !== undefined) {
+    const next = preferences(selection);
+    if (!next || operation) return;
+    stop();
+    worker.close();
+    prefs = next;
+    model = worker.model = join(folder, prefs.model + ".bin");
+    worker.profile = prefs.profile;
+    try {
+      fs.writeFileSync(config, JSON.stringify(prefs), { mode: 0o600 });
+    } catch {
+      notify("Failed", "Settings apply for this session only.");
+    }
+  }
   return {
+    prefs,
     missing: dependencies(),
-    ready: await verified(model),
+    ready: await verified(model, models.get(prefs.model)),
     worker: fs.existsSync(binary),
   };
 });
@@ -122,23 +150,31 @@ ipcMain.handle("model", async (event, action) => {
     AbortSignal.timeout(300000),
   ]);
   try {
+    const spec = models.get(prefs.model);
     if (action === "remove") await fs.promises.rm(model, { force: true });
     else {
       let source;
       if (action === "import") {
         const selected = await dialog.showOpenDialog(bar, {
           properties: ["openFile"],
-          filters: [{ name: "Whisper base Q5_1", extensions: ["bin"] }],
+          filters: [{ name: "Whisper " + prefs.model, extensions: ["bin"] }],
         });
         if (selected.canceled) return false;
         signal.throwIfAborted();
         const file = selected.filePaths[0];
         if (!(await fs.promises.stat(file)).isFile()) return false;
         source = fs.createReadStream(file);
-      } else source = await download(signal);
-      await install(model, source, signal, (p) => {
-        if (!signal.aborted) notify("Installing", p + "% · verifying SHA-256");
-      });
+      } else source = await download(signal, undefined, spec);
+      await install(
+        model,
+        source,
+        signal,
+        (p) => {
+          if (!signal.aborted)
+            notify("Installing", p + "% · verifying SHA-256");
+        },
+        spec,
+      );
     }
     return true;
   } catch {
@@ -204,14 +240,19 @@ ipcMain.on("stop", (event) => {
 ipcMain.handle("listen", async (event, lang, test) => {
   if (
     !allowed(event) ||
-    !["auto", "en", "ur", "hi"].includes(lang) ||
-    typeof test !== "boolean" ||
+    lang !== prefs.language ||
+    ![true, false, "preview", "calibrate"].includes(test) ||
     operation
   )
     return;
   stop();
   const id = turn;
-  if (!test && (!fs.existsSync(binary) || !(await verified(model)))) {
+  if (
+    test !== true &&
+    test !== "calibrate" &&
+    (!fs.existsSync(binary) ||
+      !(await verified(model, models.get(prefs.model))))
+  ) {
     if (id === turn)
       notify("Failed", "Install the verified speech model in Setup.");
     return;

@@ -114,7 +114,7 @@ class Speech {
       this.quiet = loud ? 0 : this.quiet + 1;
       // Hide the bar while waiting for the end of speech. The screenshot itself
       // is still acquired at submission so a resumed sentence gets a fresh view.
-      if (this.quiet === this.pauseBlocks - 7) {
+      if (this.quiet === (this.earlyBlocks ?? this.pauseBlocks - 7)) {
         this.prepare?.();
         // Only Whisper can start early. Keep every action, screenshot and
         // remote request behind the normal end-of-speech boundary.

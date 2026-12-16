@@ -8,8 +8,56 @@ const model = Object.freeze({
   size: 59707625,
   sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
 });
-async function download(signal, request = fetch) {
-  let url = new URL(model.url);
+
+const models = new Map([["base-q5_1", model]]);
+for (const [id, info] of Object.entries({
+  "tiny-q5_1": {
+    size: 32152673,
+    sha256: "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
+  },
+  "tiny.en-q5_1": {
+    size: 32166155,
+    sha256: "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b",
+  },
+  tiny: {
+    size: 77691713,
+    sha256: "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+  },
+  base: {
+    size: 147951465,
+    sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+  },
+  "tiny.en": {
+    size: 77704715,
+    sha256: "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+  },
+})) {
+  models.set(
+    id,
+    Object.freeze({
+      ...info,
+      url:
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-" +
+        id +
+        ".bin",
+    }),
+  );
+}
+const languages = ["en", "es", "de", "pt", "fr", "zh", "ur", "hi", "auto"];
+const profiles = ["fast", "balanced", "eco"];
+function preferences(data) {
+  if (
+    !data ||
+    !models.has(data.model) ||
+    !languages.includes(data.language) ||
+    !profiles.includes(data.profile) ||
+    (data.model.includes(".en") && data.language !== "en")
+  )
+    return null;
+  return { model: data.model, language: data.language, profile: data.profile };
+}
+async function download(signal, request = fetch, modelSpec = model) {
+  let url = new URL(modelSpec.url);
   for (let hop = 0; hop < 4; hop++) {
     const response = await request(url, {
       redirect: "manual",
@@ -21,11 +69,19 @@ async function download(signal, request = fetch) {
     if (![301, 302, 303, 307, 308].includes(response.status)) break;
     url = new URL(response.headers.get("location"), url);
     if (
-      ![
-        "https://github.com",
-        "https://release-assets.githubusercontent.com",
-        "https://objects.githubusercontent.com",
-      ].includes(url.origin) ||
+      !(
+        modelSpec !== model
+          ? [
+              "https://huggingface.co",
+              "https://cas-bridge.xethub.hf.co",
+              "https://us.aws.cdn.hf.co",
+            ]
+          : [
+              "https://github.com",
+              "https://release-assets.githubusercontent.com",
+              "https://objects.githubusercontent.com",
+            ]
+      ).includes(url.origin) ||
       url.username ||
       url.password
     )
@@ -74,4 +130,13 @@ async function install(path, source, signal, progress, spec = model) {
     await fs.promises.rm(temp, { force: true });
   }
 }
-module.exports = { model, download, verified, install };
+module.exports = {
+  model,
+  models,
+  languages,
+  profiles,
+  preferences,
+  download,
+  verified,
+  install,
+};

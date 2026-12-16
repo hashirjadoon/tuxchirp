@@ -19,3 +19,5 @@ Do not distribute the unsigned Cloud artifacts. Keep real speech, GNOME permissi
 ## Milestone 3 · 17 December 2026
 
 Branched from 78fca67. The original alpha is present locally at development (b529667, eleven commits ahead of local main). Preserve it separately. The six launch languages share the existing native command engine and mandatory change review. See test/language-packs.test.js for the six demonstrated commands through simulated drivers. Existing Urdu, Roman Urdu and Hindi routes are retained.
+
+The speech settings, model catalog and diagnostic modes are in app/tuxchirp. Preferences are validated in the main process. Stop invalidates pending recognition before a model swap. The isolated Electron smoke verified Spanish selection, profile change, calibration, import/removal, cancellation and fake audio. Only the simulated Wayland smoke subprocess uses the original Fedora alpha's X11 fix. Existing desktop and workflow entry points remain separate.

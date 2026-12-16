@@ -32,7 +32,7 @@ app.once("browser-window-created", (_, win) => {
   win.webContents.once("did-finish-load", async () => {
     const run = (code) => win.webContents.executeJavaScript(code, true);
     async function until(condition) {
-      for (let i = 0; i < 120; i++) {
+      for (let i = 0; i < 200; i++) {
         if (await run(condition)) return;
         await wait(40);
       }
@@ -48,6 +48,13 @@ app.once("browser-window-created", (_, win) => {
       await run('chirp.command("mute mic")');
       await until('el("state").textContent==="Cancelled"');
       assert.equal(reviewed, 1);
+      assert.deepEqual(calls, ["/usr/bin/upower"]);
+      await run('el("language").value="es";el("language").onchange()');
+      await until('el("variant").options[4].disabled');
+      await run('el("profile").value="eco";el("profile").onchange()');
+      await until('(async()=> (await chirp.setup()).prefs.profile==="eco")()');
+      await run('el("calibration").open=true;el("calibrate").click()');
+      await until('el("state").textContent==="Calibration"&&!stream&&!context');
       assert.deepEqual(calls, ["/usr/bin/upower"]);
       if (model) {
         await run('el("import").click()');

@@ -265,3 +265,109 @@ test("hosted errors, redirect responses and oversized answers cause no fallback"
   );
   assert.equal(called, false);
 });
+
+test("preferences permit only compatible local models and discard other fields", () => {
+  const { preferences, models, languages } = require("../app/tuxchirp/model");
+  const preset = { language: "en", model: "tiny.en-q5_1", profile: "fast" };
+  assert.deepEqual(preferences({ ...preset, key: "discard" }), preset);
+  for (const invalid of [
+    { language: "auto" },
+    { language: "es" },
+    { model: "../bad" },
+    { profile: "--threads" },
+    { language: "__proto__" },
+  ])
+    assert.equal(preferences({ ...preset, ...invalid }), null);
+  for (const language of languages)
+    for (const model of models.keys()) {
+      if (language !== "en" && model.includes(".en")) continue;
+      assert.ok(preferences({ ...preset, model, language }));
+    }
+});
+
+test("recognition preview cannot approve or execute any command", async () => {
+  for (const phrase of [
+    "Ouvre Firefox",
+    "battery status",
+    "no abras firefox",
+    "cancel",
+  ]) {
+    let reviews = 0;
+    const e = fixture(
+      async () => phrase,
+      async () => {
+        reviews++;
+        return true;
+      },
+    );
+    const mic = e.mic("fr", "preview");
+    mic.ready();
+    send(mic, true, 10);
+    send(mic, false, 13);
+    await tick();
+    assert.equal(e.events.at(-1)[0], "Test only");
+    assert.ok(e.events.at(-1)[1].includes(phrase));
+    assert.equal(reviews, 0);
+    assert.deepEqual(e.calls, []);
+  }
+});
+
+test("calibration measures ambient noise and speech without transcription", () => {
+  let decoded = 0;
+  const e = fixture(async () => {
+    decoded++;
+    return "mute";
+  });
+  const mic = e.mic("en", "calibrate");
+  mic.ready();
+  send(mic, false, 50);
+  send(mic, true, 150);
+  assert.deepEqual(e.events.at(-1), [
+    "Calibration",
+    "Good speech level · room 0 · speech 1500 RMS",
+  ]);
+  assert.equal(e.events.filter(([s]) => s === "Level").length, 40);
+  assert.equal(decoded, 0);
+  assert.deepEqual(e.calls, []);
+});
+
+test("fast worker never routes provisional or truncated speech", async () => {
+  const commands = [];
+  let decoded = 0;
+  const e = createSession({
+    worker: {
+      profile: "fast",
+      async recognize() {
+        return ++decoded === 1 ? "open files" : "do not open files";
+      },
+    },
+    approve: async () => {
+      commands.push("review");
+      return true;
+    },
+    engine: {
+      cancel() {},
+      execute() {
+        commands.push("run");
+      },
+    },
+    notify() {},
+  });
+  let mic = e.mic("en");
+  mic.ready();
+  send(mic, true, 12);
+  send(mic, false, 17);
+  await tick();
+  assert.equal(decoded, 1);
+  send(mic, true, 6);
+  send(mic, false, 18);
+  await tick();
+  assert.equal(decoded, 2);
+  mic = e.mic("en");
+  mic.ready();
+  send(mic, true, 751);
+  send(mic, false, 20);
+  await tick();
+  assert.equal(decoded, 2);
+  assert.deepEqual(commands, []);
+});

@@ -37,14 +37,37 @@
         <select id="language">
           <option value="auto">Detect language</option>
           <option value="en">English</option>
+          <option value="es">Español</option>
+          <option value="de">Deutsch</option>
+          <option value="pt">Português (Brasil)</option>
+          <option value="fr">Français</option>
+          <option value="zh">中文 · Mandarin</option>
           <option value="ur">اردو</option>
           <option value="hi">हिन्दी</option>
         </select></label
       >
-      <button id="test">Test mic</button>
+      <label
+        >Profile
+        <select id="profile">
+          <option value="fast">Fast · short commands</option>
+          <option value="balanced">Full context · 4 threads</option>
+          <option value="eco">Low CPU · 2 threads</option>
+        </select></label
+      >
+      <label
+        >Whisper model
+        <select id="variant">
+          <option value="tiny-q5_1">Tiny Q5 · 32 MB</option>
+          <option value="base-q5_1">Base Q5 · 60 MB</option>
+          <option value="tiny">Tiny · 78 MB</option>
+          <option value="base">Base · 148 MB</option>
+          <option value="tiny.en-q5_1">Tiny English Q5 · 32 MB</option>
+          <option value="tiny.en">Tiny English · 78 MB</option>
+        </select></label
+      >
       <p id="model"></p>
       <p>
-        Whisper base Q5_1 · 59.7 MB from trustedlake/speech-assets on GitHub.
+        <span id="source"></span>
         Verified by SHA-256. Audio stays here.
       </p>
       <button id="install">Download</button
@@ -54,6 +77,30 @@
         Choose Speak, allow audio and say one command. Review changes before
         they run. No screen access.
       </p>
+    </details>
+    <details id="calibration">
+      <summary>Microphone calibration &amp; recognition test</summary>
+      <p>
+        For calibration, stay quiet for one second, then speak for three. Adjust
+        input gain in Sound settings and repeat.
+      </p>
+      <meter
+        id="level"
+        min="0"
+        max="6000"
+        low="380"
+        high="5300"
+        optimum="1800"
+        aria-label="Input level"
+      ></meter>
+      <button id="test">Test mic</button
+      ><button id="calibrate">Calibrate</button>
+      <button id="preview" disabled>Test recognition</button>
+      <p>
+        Test recognition shows words, command and response time. No action will
+        run. Audio is never saved.
+      </p>
+      <output id="result" dir="auto"></output>
     </details>
     <details id="optional">
       <summary>Optional text questions</summary>

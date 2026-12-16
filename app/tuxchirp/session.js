@@ -84,7 +84,12 @@ function createSession({ engine, worker, notify, approve }) {
   }
   function mic(language, test = false) {
     const signal = start();
-    let timer,
+    let blocks = 0,
+      noise = 0,
+      voice = 0,
+      peak = 0,
+      lastSpeech,
+      timer,
       ready = false,
       limit,
       closed = false;
@@ -114,7 +119,25 @@ function createSession({ engine, worker, notify, approve }) {
           if (signal.aborted) return;
           if (pending?.timeout) throw pending.timeout;
           if (text === undefined) throw Error("Speech unavailable");
+          if (typeof text !== "string" || text.length > 160)
+            return fail("Invalid transcript");
           if (!text.trim()) return fail("No words recognized. Try again.");
+          if (test === "preview") {
+            const intent = parse(text);
+            const result = intent
+              ? Object.values(intent).join(" ")
+              : "No exact command";
+            return finish(
+              signal,
+              "Test only",
+              text +
+                " · " +
+                result +
+                " · " +
+                Math.round(performance.now() - lastSpeech) +
+                " ms after speech",
+            );
+          }
           await route(text, signal);
         } catch (error) {
           fail(
@@ -134,6 +157,11 @@ function createSession({ engine, worker, notify, approve }) {
         AbortSignal.any([early, signal]),
       ),
     );
+    if (worker.profile === "fast") {
+      // Start decoding after 80 ms, but allow 360 ms for a continuation.
+      speech.earlyBlocks = 4;
+      speech.pauseBlocks = 18;
+    }
     signal.addEventListener(
       "abort",
       () => {
@@ -155,7 +183,13 @@ function createSession({ engine, worker, notify, approve }) {
         ready = true;
         notify(
           "Listening",
-          test ? "Speak to test microphone level" : "Say one command",
+          test === "calibrate"
+            ? "Stay quiet for one second…"
+            : test === true
+              ? "Speak to test microphone level"
+              : test === "preview"
+                ? "Say a command. Nothing will run."
+                : "Say one command",
         );
         watchdog();
         limit = setTimeout(
@@ -169,7 +203,45 @@ function createSession({ engine, worker, notify, approve }) {
           return fail("Invalid microphone format");
         watchdog();
         const bytes = Buffer.from(block);
-        if (test) {
+        if (++blocks >= 750) return fail("No complete command. Try again.");
+        if (test === "calibrate") {
+          let power = 0;
+          for (let i = 0; i < 640; i += 2) {
+            const sample = bytes.readInt16LE(i);
+            power += sample ** 2;
+            peak = Math.max(peak, Math.abs(sample));
+          }
+          const rms = Math.sqrt(power / 320);
+          if (blocks <= 50) noise += rms / 50;
+          else voice = Math.max(voice, rms);
+          if (blocks % 5 === 0) notify("Level", Math.round(rms));
+          if (blocks === 50)
+            notify("Listening", "Speak normally for three seconds…");
+          if (blocks === 200) {
+            release();
+            const advice =
+              peak >= 32760
+                ? "Clipping · lower input gain"
+                : noise >= 380
+                  ? "High background noise · try a quieter location"
+                  : voice < Math.max(760, noise * 3)
+                    ? "Low speech level · move closer"
+                    : "Good speech level";
+            finish(
+              signal,
+              "Calibration",
+              advice +
+                " · room " +
+                Math.round(noise) +
+                " · speech " +
+                Math.round(voice) +
+                " RMS",
+            );
+          }
+          return;
+        }
+        if (isLoud(bytes)) lastSpeech = performance.now();
+        if (test === true) {
           if (isLoud(bytes)) {
             release();
             finish(signal, "Completed", "Microphone detected sound");

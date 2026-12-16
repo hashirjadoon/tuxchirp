@@ -1,6 +1,8 @@
+const { languages, profiles } = require("./model");
 const { spawn } = require("node:child_process");
 class SpeechWorker {
-  constructor(binary, model) {
+  constructor(binary, model, profile = "balanced") {
+    this.profile = profile;
     this.binary = binary;
     this.model = model;
   }
@@ -26,17 +28,22 @@ class SpeechWorker {
       !pcm.length ||
       pcm.length % 2 ||
       pcm.length > 960000 ||
-      !["en", "ur", "hi", "auto"].includes(language)
+      !languages.includes(language) ||
+      !profiles.includes(this.profile)
     )
       throw Error("Invalid audio");
     clearTimeout(this.idle);
     if (language !== this.language) this.close();
     if (!this.child) {
       this.language = language;
-      const child = (this.child = spawn(this.binary, [this.model, language], {
-        stdio: ["pipe", "pipe", "ignore"],
-        env: { LC_ALL: "C" },
-      }));
+      const child = (this.child = spawn(
+        this.binary,
+        [this.model, language, this.profile],
+        {
+          stdio: ["pipe", "pipe", "ignore"],
+          env: { LC_ALL: "C" },
+        },
+      ));
       const fail = () => {
         if (this.child === child) this.close("Speech worker unavailable");
       };
