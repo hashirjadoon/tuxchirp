@@ -289,3 +289,23 @@ test("LocalVision keeps a cancelled turn silent and translates timeouts", async 
   assert.deepEqual(errors, []);
   assert.deepEqual(done, []);
 });
+
+test("tool-like prose and trailing JSON cannot execute a model step", async () => {
+  for (const content of [
+    'Try {"steps":[{"action":"click"}],"answer":""}',
+    '{"steps":[{"action":"click"}],"answer":""}}',
+    "<tool_call>press enter</tool_call>",
+  ]) {
+    const actions = [];
+    const { client, errors } = setup(
+      { act: async (steps) => actions.push(steps) },
+      async (url) =>
+        url.endsWith("/v1/models")
+          ? studioInfo()
+          : ok({ choices: [{ message: { content } }] }),
+    );
+    await client.ask("describe this page");
+    assert.deepEqual(actions, []);
+    assert.match(errors[0], /valid JSON/);
+  }
+});

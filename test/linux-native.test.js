@@ -6,6 +6,10 @@ function fake(...responses) {
   const calls = [];
   const engine = createEngine({
     platform: "linux",
+    lookup: async (id) =>
+      ["firefox", "org.gnome.Calculator", "org.gnome.Nautilus"].includes(id)
+        ? "/apps/" + id + ".desktop"
+        : null,
     driver: async (tool, args, signal) => {
       calls.push([tool, ...args]);
       const next = responses.shift();
@@ -66,8 +70,8 @@ for (const [text, ...expected] of [
   ["power saver mode lagao", "powerprofilesctl", "set", "power-saver"],
   ["set power profile to balanced", "powerprofilesctl", "set", "balanced"],
   ["switch to performance mode", "powerprofilesctl", "set", "performance"],
-  ["Zara  Firefox kholo!", "gtk-launch", "firefox"],
-  ["open calculator", "gtk-launch", "org.gnome.Calculator"],
+  ["Zara  Firefox kholo!", "gio", "launch", "/apps/firefox.desktop"],
+  ["open calculator", "gio", "launch", "/apps/org.gnome.Calculator.desktop"],
 ]) {
   test(text, async () => {
     const engine = fake();

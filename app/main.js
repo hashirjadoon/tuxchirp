@@ -710,6 +710,27 @@ async function execute(steps, localOnly, resolveStep) {
   if (!localOnly) shortcuts.reset();
   const token = epoch;
   const { signal } = guard;
+  if (driver.gnome) {
+    await require("./linux-native/keyboard").blockKeyboard(
+      steps,
+      signal,
+      async (text) => {
+        const result = await dialog.showMessageBox(bar, {
+          type: "question",
+          buttons: ["Cancel", "Copy text"],
+          defaultId: 0,
+          cancelId: 0,
+          message:
+            "Cannot verify the focused window. Copy this text for manual insertion?",
+          detail: text,
+          signal,
+        });
+        return result.response === 1 && token === epoch;
+      },
+      (text) => clipboard.writeText(text),
+    );
+    signal.throwIfAborted();
+  }
   const bounds = compositor ? await driver.monitor() : primary().bounds;
   const mode = pointerMode(config.pointerMode);
   let last = await cursor(),
@@ -736,6 +757,8 @@ async function execute(steps, localOnly, resolveStep) {
       if (!s) continue;
       validate([s]);
     }
+    if (driver.gnome && ["type", "press", "paste"].includes(s.action))
+      throw Error("Automatic keyboard input disabled.");
     const a = s.action;
     if (token !== epoch) throw Error("Cancelled");
     const pointerInput = a.includes("click") || a === "scroll";

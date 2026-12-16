@@ -2,13 +2,7 @@ const childProcess = require("node:child_process");
 
 const { parse } = require("./parse");
 
-const apps = {
-  firefox: "firefox",
-  files: "org.gnome.Nautilus",
-  calculator: "org.gnome.Calculator",
-  terminal: "org.gnome.Terminal",
-  settings: "org.gnome.Settings",
-};
+const { installed, launch } = require("./applications");
 
 async function run(tool, args, signal) {
   const env = { PATH: "/usr/bin:/bin", LC_ALL: "C" };
@@ -60,7 +54,7 @@ function battery(output) {
   return { percent: Number(level[1]), state: state[1] };
 }
 
-async function dispatch({ kind, action, value, profile, app }, call) {
+async function dispatch({ kind, action, value, profile, app }, call, context) {
   const percent = value + "%";
   if (kind === "volume" || kind === "microphone") {
     const device =
@@ -125,11 +119,23 @@ async function dispatch({ kind, action, value, profile, app }, call) {
     }
     await call("powerprofilesctl", "set", profile);
   } else if (kind === "launch") {
-    await call("gtk-launch", apps[app]);
+    return launch(
+      app,
+      call,
+      context.signal,
+      context.lookup,
+      context.choose,
+      ServiceError,
+    );
   } else throw new ServiceError("unsupported");
 }
 
-function createEngine({ driver = run, platform = process.platform } = {}) {
+function createEngine({
+  driver = run,
+  lookup = installed,
+  choose,
+  platform = process.platform,
+} = {}) {
   let active;
   function cancel() {
     if (!active || active.signal.aborted) return false;
@@ -170,7 +176,11 @@ function createEngine({ driver = run, platform = process.platform } = {}) {
       return output;
     }
     try {
-      const data = await dispatch(intent, call);
+      const data = await dispatch(intent, call, {
+        signal: combined,
+        lookup,
+        choose,
+      });
       combined.throwIfAborted();
       return finish("ok", data);
     } catch (error) {

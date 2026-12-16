@@ -1,3 +1,4 @@
+const { alias } = require("./aliases");
 const { mixedQuery } = require("./mixed-queries");
 // Only whole utterances match. Captured text never names an executable.
 const phrases = new Map();
@@ -77,7 +78,10 @@ for (const [action, ...aliases] of [
   );
 
 for (const [app, ...names] of [
-  ["firefox", "browser"],
+  ["firefox"],
+  ["browser"],
+  ["brave", "brave browser"],
+  ["code", "vs code", "visual studio code"],
   ["files", "file manager"],
   ["calculator", "calculator app"],
   ["settings", "system settings"],
@@ -166,6 +170,7 @@ for (const [i, tens] of "twenty thirty forty fifty sixty seventy eighty ninety"
 }
 numberWords.set("one hundred", 100);
 function parse(text) {
+  text = alias(text);
   const query = mixedQuery(text);
   if (query) return query;
   if (
@@ -182,6 +187,13 @@ function parse(text) {
     .replace(/^(?:please |can you |could you |zara )/, "")
     .replace(/ please$/, "");
   normalized = normalized
+    .replace(
+      /^(volume|brightness|mic) ([a-z]+(?: [a-z]+)?) percent kar do$/,
+      (full, name, words) =>
+        numberWords.has(words)
+          ? name + " " + numberWords.get(words) + " percent kar do"
+          : full,
+    )
     .replace(/^open the calculator$/, "open calculator")
     .replace(/^mute my (mic|microphone)$/, "mute $1")
     .replace(/^turn the volume (up|down)$/, "volume $1")
