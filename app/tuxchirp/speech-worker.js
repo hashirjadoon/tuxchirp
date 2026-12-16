@@ -20,18 +20,14 @@ class SpeechWorker {
       ),
     );
   }
-  async recognize(pcm, language, signal) {
-    signal.throwIfAborted();
+  // Load weights while the microphone opens. No audio or request is sent here.
+  warm(language) {
     if (
       this.pending ||
-      !Buffer.isBuffer(pcm) ||
-      !pcm.length ||
-      pcm.length % 2 ||
-      pcm.length > 960000 ||
       !languages.includes(language) ||
       !profiles.includes(this.profile)
     )
-      throw Error("Invalid audio");
+      return;
     clearTimeout(this.idle);
     if (language !== this.language) this.close();
     if (!this.child) {
@@ -64,6 +60,22 @@ class SpeechWorker {
           current.resolve(bytes.subarray(4).toString().trim());
       });
     }
+    this.idle = setTimeout(() => this.close(), 120000).unref();
+  }
+  async recognize(pcm, language, signal) {
+    signal.throwIfAborted();
+    if (
+      this.pending ||
+      !Buffer.isBuffer(pcm) ||
+      !pcm.length ||
+      pcm.length % 2 ||
+      pcm.length > 960000 ||
+      !languages.includes(language) ||
+      !profiles.includes(this.profile)
+    )
+      throw Error("Invalid audio");
+    this.warm(language);
+    clearTimeout(this.idle);
     const request = (this.pending = {
       ...Promise.withResolvers(),
       bytes: Buffer.alloc(0),

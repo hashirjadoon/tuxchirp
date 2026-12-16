@@ -31,10 +31,27 @@ int main(int argc, char **argv) {
         for (auto sample : pcm) audio.push_back(sample / 32768.f);
         // Short-command mode keeps the whole clip plus padding. Never truncate speech.
         params.audio_ctx = profile == "fast" && audio.size() <= 16000 * 5 ? 384 : 0;
-        if (whisper_full(ctx, params, audio.data(), audio.size())) return 5;
+        const bool fast_en = params.audio_ctx && std::string(argv[2]) == "en";
+        // A short command should never need the decoder's entire context.
+        // A token-limited result is incomplete and must never leave this worker.
+        params.max_tokens = fast_en ? 24 : 0;
         std::string result;
-        for (int i = 0; i < whisper_full_n_segments(ctx); ++i)
-            result += whisper_full_get_segment_text(ctx, i);
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            if (whisper_full(ctx, params, audio.data(), audio.size())) return 5;
+            int tokens = 0;
+            result.clear();
+            for (int i = 0; i < whisper_full_n_segments(ctx); ++i) {
+                tokens += whisper_full_n_tokens(ctx, i);
+                result += whisper_full_get_segment_text(ctx, i);
+            }
+            if (!fast_en || tokens < params.max_tokens) break;
+            result.clear();
+            if (attempt || audio.size() > 16000 * 4) break;
+            // Retry only the complete PCM with silence padding. No action is retried.
+            params.audio_ctx = 288;
+            audio.insert(audio.begin(), 2400, 0.f);
+            audio.resize(audio.size() + 1600);
+        }
         size = result.size();
         std::cout.write(reinterpret_cast<char *>(&size), sizeof(size));
         std::cout << result << std::flush;

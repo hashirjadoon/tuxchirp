@@ -7,6 +7,7 @@ let micId,
   installing = false;
 function release() {
   micId = undefined;
+  el("signal").value = 0;
   generation++;
   stream?.getTracks().forEach((track) => track.stop());
   stream = null;
@@ -182,18 +183,27 @@ async function listen(test) {
     if (!track || track.readyState === "ended") return fail();
     track.onended = fail;
     context = new AudioContext({ sampleRate: 16000 });
-    chirp.audio(id, "ready");
     await context.audioWorklet.addModule("../audio.js");
     if (version !== generation) return;
     const node = new AudioWorkletNode(context, "pcm");
     node.onprocessorerror = fail;
     node.port.onmessage = (e) => {
-      if (version === generation) chirp.audio(id, e.data);
+      if (version !== generation) return;
+      chirp.audio(id, e.data);
+      let energy = 0;
+      const pcm = new Int16Array(e.data);
+      for (const sample of pcm) energy += sample * sample;
+      const meter = el("signal");
+      meter.value = Math.max(
+        meter.value * 0.88,
+        Math.sqrt(energy / pcm.length),
+      );
     };
     context
       .createMediaStreamSource(stream)
       .connect(node)
       .connect(context.destination);
+    chirp.audio(id, "ready");
     await context.resume();
   } catch {
     fail();

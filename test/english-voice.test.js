@@ -47,3 +47,25 @@ test("never strip a device, application, negative, correction or repeated fragme
   ])
     assert.equal(parse(text), null, text);
 });
+
+test("only recognition preloads English and Stop discards late microphone frames", () => {
+  const { createSession } = require("../app/tuxchirp/session");
+  const loads = [];
+  const session = createSession({
+    engine: { cancel() {}, execute: assert.fail },
+    worker: {
+      warm: (language) => loads.push(language),
+      recognize: assert.fail,
+    },
+    notify() {},
+    approve: assert.fail,
+  });
+  for (const mode of [true, "calibrate", false, "preview"]) {
+    const mic = session.mic("en", mode);
+    mic.ready();
+    session.stop();
+    for (let i = 0; i < 40; i++)
+      mic.push(new Int16Array(320).fill(i < 10 ? 5000 : 0).buffer);
+  }
+  assert.deepEqual(loads, ["en", "en"]);
+});

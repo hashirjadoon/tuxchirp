@@ -84,6 +84,7 @@ function createSession({ engine, worker, notify, approve }) {
   }
   function mic(language, test = false) {
     const signal = start();
+    if (test === false || test === "preview") worker.warm?.(language);
     let blocks = 0,
       noise = 0,
       voice = 0,

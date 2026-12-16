@@ -107,6 +107,17 @@ form button {
 }
 body[data-state="Listening"] #speak {
   background: #9decc9;
+  opacity: 1;
+}
+#signal,
+body[data-state="Listening"] #speak span {
+  display: none;
+}
+body[data-state="Listening"] #signal {
+  display: block;
+  width: 42px;
+  height: 7px;
+  accent-color: #164f44;
 }
 #text {
   flex: 1;
