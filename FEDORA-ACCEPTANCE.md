@@ -25,3 +25,14 @@ Pending on GNOME Wayland with Intel integrated graphics. Use an isolated standar
 - [ ] Take over during a saved workflow. Confirm subsequent actions remain paused until a new request and observation. Test pointer jitter, shortcut release and actual takeover separately.
 
 For speech acceptance, recruit five consenting speakers across supported languages. Collect only counts for ten commands twice and ten unrelated or negated utterances each. Require at least 95 correct outcomes in 100 positives, zero effects on 50 negatives and zero stale approvals before expanding automatic actions. Report language-specific misses and slow cases even when totals pass.
+
+## Milestone 3 · physical microphone pass
+
+Use the dedicated TuxChirp build. The smoke suite uses a simulated microphone. Do the following in a consenting, isolated session before making speech claims.
+
+- [ ] Open Setup. On a fresh profile verify English, Tiny English Q5 and Fast. Change language, model and profile. Check the indicated host and size before Download, or Import a verified file. Confirm all three settings survive restart. Check that changing away from English rules out English-only weights. Test automatic detection separately.
+- [ ] Open **Microphone calibration & recognition test**. Select Calibrate, keep quiet for one second, then speak for three. Record room and speech RMS and clipping warnings only. Check muted input, a noisy room and an overloaded microphone. Adjust input gain in GNOME Sound and repeat. The meter is advisory.
+- [ ] Select Test recognition. Compare the words, parsed action and value with the speaker's intended command. Verify no approval, execution, screen request, audio file or provider traffic. Repeat with a read-only query, a change and a cancellation. Press Stop during capture and decoding. Check that the meter and result clear and no late reply appears.
+- [ ] In each launch language try at least 30 distinct commands across all categories. Include local number words, regional accents, slow and quick delivery, negation, background speech and a second clause after a pause. Include Urdu, Roman Urdu and Hindi regressions. Reserve different speakers and phrases for acceptance and tuning. See [the benchmark protocol](SPEECH-BENCHMARK.md).
+- [ ] Separately test Speak on harmless examples with simulated or disposable targets. Cancel each proposed change first. Check Stop while switching models and after an interrupted download. Compare the full intent, including numeric value, before allowing once. Report wrong proposals separately from actual effects.
+- [ ] Record first-use and warm median and p95 from final speech to result or approval display. Exclude human review time and measure post-approval effects separately. Report false proposals, wrong executions, misses, background CPU, peak memory and results per language. Include rejected trials. Do not count a typed success as a microphone success.

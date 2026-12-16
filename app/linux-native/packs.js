@@ -2,6 +2,8 @@ const { numbers } = require("./numbers");
 // Keys are fixed canonical commands in parse.js. Templates only capture a cardinal.
 const packs = {
   es: {
+    increase: "sube # un @",
+    decrease: "baja # un @",
     percent: "por ciento",
     open: ["abre", "abrir", "inicia"],
     apps: [
@@ -43,6 +45,8 @@ const packs = {
     },
   },
   de: {
+    increase: "# um @ erhöhen",
+    decrease: "# um @ verringern",
     percent: "prozent",
     open: ["öffne", "starte"],
     apps: [
@@ -80,6 +84,8 @@ const packs = {
     },
   },
   pt: {
+    increase: "aumente # em @",
+    decrease: "diminua # em @",
     percent: "por cento",
     open: ["abra", "abrir", "abre"],
     apps: [
@@ -114,6 +120,8 @@ const packs = {
     },
   },
   fr: {
+    increase: "augmente # de @",
+    decrease: "baisse # de @",
     percent: "pour cent",
     open: ["ouvre", "ouvrir", "lance"],
     apps: [
@@ -148,6 +156,8 @@ const packs = {
     },
   },
   zh: {
+    increase: "把#调高@",
+    decrease: "把#调低@",
     percent: "百分之",
     open: ["打开", "启动"],
     apps: ["浏览器", "文件管理器", "计算器", "设置", "终端"],
@@ -208,29 +218,42 @@ for (const [lang, pack] of Object.entries(packs)) {
     for (const direction of ["up", "down"])
       for (const pattern of pack[direction])
         exact.set(pattern.replace("#", noun), kind + " " + direction);
-    for (const pattern of pack.set)
-      settings.push({
-        prefix: pattern.replace("#", noun).slice(0, -1),
-        kind,
-        words,
-        percent: pack.percent,
-        lang,
-      });
+    for (const [verb, patterns] of [
+      ["set", pack.set],
+      ["increase", [pack.increase]],
+      ["decrease", [pack.decrease]],
+    ]) {
+      for (const pattern of patterns) {
+        const [prefix, suffix] = pattern.replace("#", noun).split("@");
+        settings.push({
+          prefix,
+          suffix,
+          kind,
+          verb,
+          words,
+          percent: pack.percent,
+          lang,
+        });
+      }
+    }
   }
 }
 function localized(text) {
-  if (/\p{Script=Han}/u.test(text)) text = text.replaceAll(" ", "");
+  if (/\p{Script=Han}/u.test(text)) {
+    if (/\d \d/.test(text)) return null;
+    text = text.replaceAll(" ", "");
+  }
   const match = exact.get(text);
   if (match) return match;
-  for (const { prefix, kind, words, percent, lang } of settings) {
-    if (!text.startsWith(prefix)) continue;
-    let value = text.slice(prefix.length);
+  for (const { prefix, suffix, verb, kind, words, percent, lang } of settings) {
+    if (!text.startsWith(prefix) || !text.endsWith(suffix)) continue;
+    let value = text.slice(prefix.length, text.length - suffix.length);
     if (value.endsWith("%")) value = value.slice(0, -1).trimEnd();
     else if (lang === "zh" && value.startsWith(percent))
       value = value.slice(percent.length);
     else if (value.endsWith(" " + percent))
       value = value.slice(0, -percent.length - 1);
-    if (words.has(value)) return kind + " " + words.get(value);
+    if (words.has(value)) return verb + " " + kind + " " + words.get(value);
   }
   return null;
 }

@@ -18,7 +18,7 @@ try {
 prefs ??= {
   model: fs.existsSync(join(folder, "base-q5_1.bin"))
     ? "base-q5_1"
-    : "tiny-q5_1",
+    : "tiny.en-q5_1",
   language: "en",
   profile: "fast",
 };
@@ -147,7 +147,7 @@ ipcMain.handle("model", async (event, action) => {
   const controller = (operation = new AbortController());
   const signal = AbortSignal.any([
     controller.signal,
-    AbortSignal.timeout(300000),
+    AbortSignal.timeout(900000),
   ]);
   try {
     const spec = models.get(prefs.model);
@@ -291,7 +291,7 @@ app.whenReady().then(() => {
   );
   bar = new BrowserWindow({
     width: 510,
-    height: 550,
+    height: 680,
     minWidth: 420,
     minHeight: 260,
     alwaysOnTop: true,

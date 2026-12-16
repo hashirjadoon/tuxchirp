@@ -3,6 +3,7 @@ let micId,
   generation = 0,
   stream,
   context,
+  testing = false,
   installing = false;
 function release() {
   micId = undefined;
@@ -22,8 +23,10 @@ chirp.onState((state, message) => {
     el("level").value = message;
     return;
   }
-  if (state === "Calibration" || state === "Test only")
+  if (testing && state !== "Release") {
     el("result").textContent = message;
+    if (!["Listening", "Processing"].includes(state)) testing = false;
+  }
   if (state === "Release") {
     if (micId === message) release();
     return;
@@ -64,9 +67,10 @@ for (const name of settings)
   el(name).onchange = () => {
     release();
     chirp.stop();
+    status("Ready", "Speech settings updated");
     const language = el("language").value;
     let model = el("variant").value;
-    if (language !== "en" && model.includes(".en")) model = "tiny-q5_1";
+    if (language !== "en" && model.includes(".en")) model = "base-q5_1";
     refresh({ language, profile: el("profile").value, model });
   };
 for (const action of ["install", "import", "remove"])
@@ -100,6 +104,7 @@ for (const action of ["install", "import", "remove"])
 async function listen(test) {
   if (installing) return;
   release();
+  testing = test === "calibrate" || test === "preview";
   const version = generation;
   status("Processing", "Starting microphone…");
   const id = await chirp.listen(el("language").value, test);
@@ -151,6 +156,9 @@ el("test").onclick = () => listen(true);
 el("speak").onclick = () => listen(false);
 el("stop").onclick = () => {
   el("key").value = "";
+  el("result").textContent = "";
+  testing = false;
+  el("level").value = 0;
   release();
   chirp.stop();
 };

@@ -371,3 +371,45 @@ test("fast worker never routes provisional or truncated speech", async () => {
   assert.equal(decoded, 2);
   assert.deepEqual(commands, []);
 });
+
+test("Hugging Face downloads allow the model CDN only and reject cross-provider redirects", async () => {
+  const { models } = require("../app/tuxchirp/model");
+  const spec = models.get("tiny.en-q5_1");
+  const signal = new AbortController().signal;
+  for (const target of [
+    "https://github.com/example",
+    "https://us.aws.cdn.hf.co.invalid/model",
+    "https://user@huggingface.co/file",
+    "http://us.aws.cdn.hf.co/model",
+  ]) {
+    await assert.rejects(
+      download(
+        signal,
+        async () =>
+          new Response("", { status: 302, headers: { location: target } }),
+        spec,
+      ),
+    );
+  }
+  const urls = [];
+  const body = await download(
+    signal,
+    async (url, options) => {
+      urls.push(url.origin);
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.redirect, "manual");
+      return urls.length === 1
+        ? new Response("", {
+            status: 302,
+            headers: { location: "https://us.aws.cdn.hf.co/data" },
+          })
+        : new Response("ok");
+    },
+    spec,
+  );
+  assert.equal(await new Response(body).text(), "ok");
+  assert.deepEqual(urls, [
+    "https://huggingface.co",
+    "https://us.aws.cdn.hf.co",
+  ]);
+});

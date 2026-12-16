@@ -159,3 +159,21 @@ test("cardinal bounds and ambiguous input", () => {
   ])
     assert.equal(parse(text), null, text);
 });
+
+test("relative percentages stay distinct from absolute targets", () => {
+  for (const [text, canonical] of [
+    ["baja el volumen un veinte por ciento", "decrease volume by 20"],
+    ["Helligkeit um zehn Prozent erhöhen", "increase brightness by 10"],
+    ["aumente o microfone em quinze por cento", "increase microphone by 15"],
+    ["baisse la luminosité de trente pour cent", "decrease brightness by 30"],
+    ["把音量调高百分之五", "increase volume by 5"],
+  ])
+    assert.deepEqual(parse(text), parse(canonical), text);
+  for (const text of [
+    "把音量调到4 5%",
+    "baja el volumen un cero por ciento",
+    "Helligkeit um 10 Prozent",
+    "baisse la luminosité de moins cinq pour cent",
+  ])
+    assert.equal(parse(text), null, text);
+});

@@ -50,7 +50,13 @@ app.once("browser-window-created", (_, win) => {
       assert.equal(reviewed, 1);
       assert.deepEqual(calls, ["/usr/bin/upower"]);
       await run('el("language").value="es";el("language").onchange()');
-      await until('el("variant").options[4].disabled');
+      await until(
+        'Array.from(el("variant").options).find(o=>o.value==="tiny.en").disabled',
+      );
+      await run('el("variant").value="tiny-q5_1";el("variant").onchange()');
+      await until(
+        '(async()=> (await chirp.setup()).prefs.model==="tiny-q5_1")()',
+      );
       await run('el("profile").value="eco";el("profile").onchange()');
       await until('(async()=> (await chirp.setup()).prefs.profile==="eco")()');
       await run('el("calibration").open=true;el("calibrate").click()');
@@ -61,6 +67,25 @@ app.once("browser-window-created", (_, win) => {
         await until(
           'el("model").textContent==="Speech model verified"&&!el("speak").disabled',
         );
+        // A real worker receives only generated PCM. Preview must never enter review.
+        await run(`(async()=>{
+          const id=await chirp.listen("es","preview");
+          if(id===undefined)throw Error("Preview failed to start");
+          chirp.audio(id,"ready");
+          for(let i=0;i<70;i++){
+            const samples=new Int16Array(320);
+            if(i<50)for(let j=0;j<320;j++)samples[j]=2000*Math.sin((i*320+j)*0.1);
+            chirp.audio(id,samples.buffer);
+          }
+        })()`);
+        await until('["Test only","Failed"].includes(el("state").textContent)');
+        assert.ok(
+          await run(
+            'el("state").textContent==="Test only"||el("message").textContent.includes("No words")',
+          ),
+        );
+        assert.equal(reviewed, 1);
+        assert.deepEqual(calls, ["/usr/bin/upower"]);
         await run('el("remove").click()');
         await until(
           'el("speak").disabled&&el("message").textContent==="Model removed"',
