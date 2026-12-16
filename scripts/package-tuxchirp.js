@@ -51,6 +51,8 @@ async function build() {
     "linux-native/applications.js",
     "linux-native/mixed-queries.js",
     "linux-native/parse.js",
+    "linux-native/packs.js",
+    "linux-native/numbers.js",
     "tuxchirp/main.js",
     "tuxchirp/questions.js",
     "tuxchirp/bar.html",

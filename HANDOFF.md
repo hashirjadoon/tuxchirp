@@ -15,3 +15,7 @@ The standalone Linux entry point is `app/tuxchirp/main.js`. Start it from a conf
 - [Fedora acceptance](FEDORA-ACCEPTANCE.md) is the next physical test pass.
 
 Do not distribute the unsigned Cloud artifacts. Keep real speech, GNOME permissions, external inference and signing under user control. No alpha integration, merge, release or change to GitHub access was performed.
+
+## Milestone 3 · 17 December 2026
+
+Branched from 78fca67. The original alpha is present locally at development (b529667, eleven commits ahead of local main). Preserve it separately. The six launch languages share the existing native command engine and mandatory change review. See test/language-packs.test.js for the six demonstrated commands through simulated drivers. Existing Urdu, Roman Urdu and Hindi routes are retained.

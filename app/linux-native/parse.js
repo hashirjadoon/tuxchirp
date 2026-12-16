@@ -1,3 +1,4 @@
+const { localized } = require("./packs");
 const { alias } = require("./aliases");
 const { mixedQuery } = require("./mixed-queries");
 // Only whole utterances match. Captured text never names an executable.
@@ -170,7 +171,22 @@ for (const [i, tens] of "twenty thirty forty fifty sixty seventy eighty ninety"
 }
 numberWords.set("one hundred", 100);
 function parse(text) {
-  text = alias(text);
+  if (
+    typeof text !== "string" ||
+    text.length > 160 ||
+    /[\p{C}\p{Zl}\p{Zp}]/u.test(text)
+  )
+    return null;
+  text = text
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[０-９％]/g, (c) => c.normalize("NFKC"))
+    .replace(/\p{Zs}+/gu, " ")
+    .trim()
+    .replace(/^¿/, "")
+    .replace(/[。！？]$/, "")
+    .replaceAll("’", "'");
+  text = localized(text.replace(/[?!.]$/, "").trimEnd()) ?? alias(text);
   const query = mixedQuery(text);
   if (query) return query;
   if (
@@ -198,7 +214,7 @@ function parse(text) {
     .replace(/^mute my (mic|microphone)$/, "mute $1")
     .replace(/^turn the volume (up|down)$/, "volume $1")
     .replace(
-      /^(set (?:the )?(?:volume|brightness) to )([a-z]+(?: [a-z]+)?) percent$/,
+      /^(set (?:the )?(?:volume|microphone|mic|brightness) to )([a-z]+(?: [a-z]+)?) percent$/,
       (full, prefix, words) =>
         numberWords.has(words)
           ? prefix + numberWords.get(words) + " percent"
