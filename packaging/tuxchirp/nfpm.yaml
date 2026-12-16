@@ -1,0 +1,32 @@
+name: tuxchirp
+arch: amd64
+platform: linux
+version: 0.8.0
+release: 0.1.alpha
+maintainer: TuxChirp contributors
+description: Local voice and text commands for Linux desktops
+license: MIT
+vendor: TuxChirp
+depends:
+  - wireplumber
+  - playerctl
+  - upower
+  - brightnessctl
+  - glib2
+  - xdg-utils
+  - gtk3
+  - nss
+  - alsa-lib
+  - libXScrnSaver
+  - mesa-libgbm
+contents:
+  - src: ./opt/tuxchirp
+    dst: /opt/tuxchirp
+    type: tree
+  - src: /opt/tuxchirp/tuxchirp
+    dst: /usr/bin/tuxchirp
+    type: symlink
+  - src: ./tuxchirp.desktop
+    dst: /usr/share/applications/tuxchirp.desktop
+  - src: ./tuxchirp.png
+    dst: /usr/share/pixmaps/tuxchirp.png

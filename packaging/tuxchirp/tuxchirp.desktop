@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=TuxChirp
+Comment=Run local desktop commands by voice or text
+Exec=tuxchirp
+Icon=tuxchirp
+Terminal=false
+Categories=Utility;
