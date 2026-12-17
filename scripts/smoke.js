@@ -42,7 +42,7 @@ if (process.platform === "linux") {
   for (const scenario of ["stale-hyprland", "no-display", "niri"]) {
     const { status, stderr, stdout } = require("node:child_process").spawnSync(
       process.execPath,
-      [probe, dir, scenario],
+      ["--ozone-platform=x11", probe, dir, scenario],
       { encoding: "utf8", timeout: 8000 },
     );
     assert.equal(status, scenario === "niri" ? 0 : 1, scenario + "\n" + stderr);
