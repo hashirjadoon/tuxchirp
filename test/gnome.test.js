@@ -246,7 +246,7 @@ test("missing system packages name what to install", async () => {
   });
   await assert.rejects(
     gnome({ spawn: fake.spawn }).open(),
-    /Install python3-gi/,
+    /PyGObject.*pipewire-gstreamer/,
   );
 });
 

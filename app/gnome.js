@@ -138,7 +138,7 @@ class Portal {
     child.on("close", () =>
       ended(
         /No module named|Namespace .* not available|no element/.test(problem)
-          ? "Install python3-gi, gir1.2-gst-plugins-base-1.0 and gstreamer1.0-pipewire."
+          ? "Check PyGObject, GStreamer video and pipewiresrc. On Fedora check python3-gobject, gstreamer1-plugins-base and pipewire-gstreamer."
           : ENDED,
       ),
     );

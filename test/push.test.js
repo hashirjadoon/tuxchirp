@@ -26,3 +26,15 @@ test("silence, unsupported language and disconnect do not fall back", async () =
   await assert.rejects(recognize(pcm, signal, "en", down), /disconnected/);
   assert.equal(calls, 1);
 });
+test("English push uses a bounded context and exact app name whitespace repair", async () => {
+  const mock = async (url, options) => {
+    assert.equal(options.body.get("audio_ctx"), "384");
+    assert.equal(options.body.get("beam_size"), "3");
+    assert(!options.body.get("prompt").includes("Open"));
+    return Response.json({ text: "OpenCalculator." });
+  };
+  assert.equal(
+    await recognize(pcm, new AbortController().signal, "en", mock),
+    "Open Calculator",
+  );
+});

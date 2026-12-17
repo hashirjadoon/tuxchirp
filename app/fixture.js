@@ -39,7 +39,7 @@ function parse(input) {
     .toLowerCase()
     .replace(/[.!?]+$/, "");
   const m =
-    /^(?:copy (?:the )?latest pdf (?:in)?to (calculus|statistics)|latest pdf (calculus|statistics) mein copy karo|actually,? (calculus|statistics)|nahi,? (calculus|statistics) mein)$/.exec(
+    /^(?:copy (?:(?:the|my) )?latest pdf (?:in)?to (calculus|statistics)|latest pdf (calculus|statistics) mein copy karo|actually[.,]? (calculus|statistics)|nahi,? (calculus|statistics) mein)$/.exec(
       text,
     );
   if (m)

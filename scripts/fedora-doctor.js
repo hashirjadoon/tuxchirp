@@ -33,6 +33,13 @@ print(json.dumps(result))
 `;
 function systemProbe() {
   const p = spawnSync("/usr/bin/python3", ["-I", "-c", probe], {
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(([key]) =>
+        /^(HOME|LANG|USER|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)$/.test(
+          key,
+        ),
+      ),
+    ),
     encoding: "utf8",
     timeout: 6500,
     maxBuffer: 8192,

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Match the development GNOME launch without any sandbox fallback.
+set -eu
+base=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+case ":${XDG_CURRENT_DESKTOP:-}:" in
+  *:GNOME:*) exec "$base/voice-kit-alpha" --ozone-platform=x11 "$@" ;;
+  *) exec "$base/voice-kit-alpha" "$@" ;;
+esac

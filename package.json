@@ -27,7 +27,12 @@
     "demo-previews": "node scripts/start.js scripts/demo-previews.js",
     "screenshots": "node scripts/start.js scripts/screenshots.js",
     "costs": "node scripts/costs.js",
-    "stop": "node scripts/start.js . --stop"
+    "stop": "node scripts/start.js . --stop",
+    "test:alpha": "node scripts/start.js scripts/check-alpha.js",
+    "test:input": "node scripts/start.js scripts/check-input.js",
+    "voice": "node scripts/local-voice.js --bar",
+    "whisper": "node scripts/local-voice.js",
+    "test:voice": "node scripts/local-voice.js --check"
   },
   "build": {
     "appId": "dev.voicekit.linux.alpha",
@@ -103,6 +108,13 @@
       "extraResources": [
         "packaging/omarchy/opensky.lua",
         "assets/icon.png"
+      ],
+      "syncDesktopName": true,
+      "extraFiles": [
+        {
+          "from": "packaging/AppRun",
+          "to": "AppRun"
+        }
       ]
     },
     "artifactName": "VoiceKit-alpha-${version}-${arch}.${ext}",
@@ -111,7 +123,8 @@
     ],
     "compression": "normal",
     "toolsets": {
-      "nsis": "1.2.1"
+      "nsis": "1.2.1",
+      "appimage": "1.0.3"
     },
     "nsis": {
       "oneClick": true,
@@ -152,5 +165,6 @@
     "tar": "8.1.8",
     "minimatch@>=7": "11.0.13",
     "semver@7": "7.8.6"
-  }
+  },
+  "desktopName": "voice-kit-alpha.desktop"
 }

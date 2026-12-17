@@ -116,6 +116,23 @@ app
     );
     assert.equal(requests, 1);
     console.log("Missing Whisper failed closed");
+    const calls = [];
+    global.fetch = async (url, opts) => {
+      const u = new URL(url);
+      assert.equal(u.hostname, "127.0.0.1");
+      assert.equal(opts.redirect, "error");
+      calls.push(u.pathname);
+      return Response.json(
+        u.pathname === "/health"
+          ? { status: "ok" }
+          : { text: "Open calculator." },
+      );
+    };
+    assert(await run('sky.invoke("holdStart")'));
+    await run('sky.send("holdEnd",new Int16Array(3200).fill(800).buffer)');
+    await until(() => launches === 32);
+    assert.deepEqual(calls, ["/health", "/inference"]);
+    console.log("Simulated PCM crossed IPC and dispatched once");
     app.quit();
   })
   .catch((e) => {

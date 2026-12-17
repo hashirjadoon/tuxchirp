@@ -1341,7 +1341,13 @@ if (alpha && !waylandOnly) {
     const start = performance.now();
     status("Transcribing locally…");
     try {
-      const text = await push.recognize(pcm, job.signal, config.language);
+      const text = await push.recognize(
+        pcm,
+        job.signal,
+        config.language,
+        fetch,
+        !!demo.context,
+      );
       if (job !== held) return;
       held = null;
       if (!bar.isFocused() || /^stop[.!]?$/i.test(text)) return stop("Stopped");
@@ -1519,7 +1525,8 @@ if (relaunch) {
   app.exit();
 } else if (
   !app.requestSingleInstanceLock({ waylandOnly }) ||
-  process.argv.includes("--stop")
+  process.argv.includes("--stop") ||
+  (alpha && process.argv.includes("--quit"))
 )
   app.quit();
 else
@@ -1646,6 +1653,7 @@ else
       if (!startedAtLogin || barReady) show();
     });
     app.on("second-instance", (_, argv, _cwd, data) => {
+      if (alpha && argv.includes("--quit")) return app.quit();
       if (argv.includes("--stop")) {
         stop();
         if (!bar.isDestroyed()) bar.hide();
