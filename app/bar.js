@@ -61,7 +61,9 @@ function syncResponse() {
 }
 function refresh() {
   const text = !!input.value.trim();
-  $("go").hidden = !!prefs?.wayland && !text;
+  $("go").hidden = (!!prefs?.wayland || !!prefs?.localBar) && !text;
+  $("hold").hidden = !prefs?.alpha || voice || text;
+
   $("go").classList.toggle("text", text);
   $("go").classList.toggle("voice", voice);
   $("go").title = text
@@ -70,7 +72,7 @@ function refresh() {
       ? tr("End voice")
       : tr("Start voice");
   $("go").setAttribute("aria-label", $("go").title);
-  $("stop").hidden = !busy && !voice;
+  $("stop").hidden = !prefs?.alpha && !busy && !voice;
   $("state").textContent = voice
     ? prefs?.liveModels?.[prefs.provider] || prefs?.provider === "minicpm"
       ? tr("Sharing mic + screen")
@@ -207,7 +209,7 @@ $("command").onsubmit = async (e) => {
     sky.send("command", input.value);
     input.value = "";
     refresh();
-  } else if (prefs?.wayland) return;
+  } else if (prefs?.wayland || prefs?.localBar) return;
   else if (voice) sky.send("stop");
   else await beginVoice();
 };
@@ -351,7 +353,16 @@ sky.on("ui", async (name, data) => {
       busy = data;
       refresh();
       break;
+    case "draft":
+      input.value = data;
+      refresh();
+      input.focus();
+      break;
+    case "discard":
+      discard();
+      break;
     case "reset":
+      discard();
       reset();
       break;
     case "release":

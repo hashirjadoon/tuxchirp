@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("sky", {
   send: (name, ...args) => {
     if (
       [
+        "holdEnd",
+        "micFailed",
         "resize",
         "stop",
         "hide",
@@ -22,6 +24,7 @@ contextBridge.exposeInMainWorld("sky", {
   invoke: (name, ...args) => {
     if (
       [
+        "holdStart",
         "voice",
         "save",
         "settings",

@@ -50,6 +50,18 @@
             />
           </svg>
         </button>
+        <button
+          type="button"
+          hidden
+          id="hold"
+          aria-pressed="false"
+          title="Hold to talk · local Whisper (Space)"
+          aria-label="Hold to talk with local Whisper"
+        >
+          <svg viewBox="0 0 24 24">
+            <path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4" />
+          </svg>
+        </button>
         <button id="go" title="Start voice" aria-label="Start voice">
           <svg class="mic" viewBox="0 0 24 24">
             <rect x="9" y="3" width="6" height="12" rx="3" />
@@ -371,6 +383,7 @@
     <script src="i18n.js"></script>
     <script src="bar.js"></script>
     <script src="gateway-url.js"></script>
+    <script src="hold.js"></script>
     <script src="setup.js"></script>
     <script src="setup-guide.js"></script>
   </body>

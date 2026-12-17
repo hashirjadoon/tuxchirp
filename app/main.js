@@ -496,7 +496,13 @@ function clearOverlay() {
     overlay.webContents.send("clear");
   }
 }
+let held;
 function cancel() {
+  if (held) {
+    held.abort();
+    held = null;
+    ui("discard");
+  }
   // Whisper interrupts at speech onset, before we know the next command.
   guard.reset(numbers.active);
   disarm();
@@ -1273,7 +1279,73 @@ async function waitInputRelease(token) {
       ),
   });
 }
-ipcMain.on("command", async (event, input) => {
+const fromBar = (e) =>
+  e.sender === bar?.webContents && e.senderFrame === bar.webContents.mainFrame;
+if (alpha && !waylandOnly) {
+  const push = require("./push");
+  ipcMain.handle("holdStart", async (e) => {
+    if (!fromBar(e) || !bar.isFocused() || voice) return false;
+    cancel();
+    driver.close?.();
+    live?.close();
+    live = null;
+    const job = (held = new AbortController());
+    busy = true;
+    ui("busy", true);
+    status("Checking local Whisper…");
+    try {
+      await push.check(job.signal);
+      return held === job;
+    } catch {
+      if (held === job) {
+        stop();
+        ui(
+          "whisperUnavailable",
+          "Start whisper-server with your model at " +
+            endpoint("whisper") +
+            " or type a command.",
+        );
+      }
+      return false;
+    }
+  });
+  ipcMain.on("micFailed", (e) => {
+    if (fromBar(e) && held)
+      stop("Microphone unavailable. Check access or type instead.");
+  });
+  ipcMain.on("holdEnd", async (e, pcm) => {
+    if (!fromBar(e) || !held || held.sent) return;
+    const job = held;
+    job.sent = true;
+    const start = performance.now();
+    status("Transcribing locally…");
+    try {
+      const text = await push.recognize(pcm, job.signal, config.language);
+      if (job !== held) return;
+      held = null;
+      if (!bar.isFocused() || /^stop[.!]?$/i.test(text)) return stop("Stopped");
+      const step = shortcuts.match(text, config.language);
+      if (["open", "label", "scroll"].includes(step?.action))
+        return dispatch(e, text);
+      finish(
+        "Whisper · " +
+          Math.round(performance.now() - start) +
+          " ms · check text before submitting",
+      );
+      ui("draft", text);
+    } catch {
+      if (held === job)
+        stop(
+          "No local transcript. Check speech, language and whisper-server or type instead.",
+        );
+    }
+  });
+}
+ipcMain.on("command", (e, input) => dispatch(e, input));
+async function dispatch(event, input) {
+  if (alpha && !fromBar(event)) return;
+  if (held) stop();
+  if (alpha && /^stop$/i.test(input.trim())) return stop("Stopped");
   if (!input.trim()) return;
   if (waylandOnly) return waylandCommand(event, input);
   const command = numberCommand(input, numbers.active, config.language);
@@ -1369,7 +1441,7 @@ ipcMain.on("command", async (event, input) => {
   } catch (e) {
     if (token === epoch) stop(e.message);
   }
-});
+}
 function windowFor(file, options) {
   const win = new BrowserWindow({
     frame: false,
