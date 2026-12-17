@@ -62,7 +62,11 @@ class Login {
       env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME)
         ? env.XDG_CONFIG_HOME
         : path.join(home, ".config");
-    this.file = path.join(config, "autostart", "opensky.desktop");
+    this.file = path.join(
+      config,
+      "autostart",
+      app?.fedoraAlpha ? "voice-kit-alpha.desktop" : "opensky.desktop",
+    );
   }
   available() {
     if (this.platform === "linux") return true;

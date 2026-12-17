@@ -326,7 +326,9 @@ class Desktop:
             )
 
         def started(results):
-            if results.get("devices", 0) & 3 != 3 or not results.get("streams"):
+            if not results.get("streams"):
+                raise RuntimeError("No display shared. Select a whole monitor in GNOME.")
+            if results.get("devices", 0) & 3 != 3:
                 raise RuntimeError(
                     "Turn on “Allow Remote Interaction” and choose a display "
                     "when GNOME asks."

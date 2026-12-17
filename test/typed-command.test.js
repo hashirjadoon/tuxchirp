@@ -18,7 +18,14 @@ function loadCommand(t, Client, driver = {}, cursor) {
   }
   stub("electron", {
     ipcMain,
-    app: { requestSingleInstanceLock: () => false, quit() {}, on() {} },
+    app: {
+      commandLine: { appendSwitch() {} },
+      relaunch() {},
+      exit() {},
+      requestSingleInstanceLock: () => false,
+      quit() {},
+      on() {},
+    },
     globalShortcut: { isRegistered: () => true, unregister() {} },
     screen: { getCursorScreenPoint: cursor },
   });
@@ -124,4 +131,16 @@ test("only a held Enter waits and takeover prevents dispatch", async (t) => {
     "Describe the third picture",
     "Describe the fourth picture",
   ]);
+});
+
+test("GNOME local launch avoids capture and the model", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const events = [];
+  const command = loadCommand(t, class {}, {
+    gnome: true,
+    open: async () => events.push("portal"),
+    launch: async (name) => events.push(name),
+  });
+  await command({}, "open calculator");
+  assert.deepEqual(events, ["calculator"]);
 });

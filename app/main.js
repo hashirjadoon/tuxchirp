@@ -70,7 +70,7 @@ const {
   liveModels,
   defaults,
 } = require("./providers");
-const { Updates } = require("./updates");
+const alpha = app.fedoraAlpha === true;
 const { permissions, requestMicrophone } = require("./permissions");
 const { compact, BarBounds } = require("./bar-bounds");
 const { Visibility, watchActiveWindow } = require("./visibility");
@@ -101,7 +101,8 @@ let locale = "en";
 const tr = (text, values) => translate(locale, text, values);
 let visibility;
 const provider = () =>
-  config.provider || availableKey(config, providerEnv) || "chatgpt";
+  config.provider ||
+  (alpha ? "ollama" : availableKey(config, providerEnv) || "chatgpt");
 let auth;
 async function account(login) {
   auth?.close("Sign-in cancelled.");
@@ -283,20 +284,6 @@ const permissionState = () =>
     driver.gnome,
   );
 const login = new Login({ app });
-const updates = new Updates({
-  tr,
-  app,
-  dialog,
-  shell,
-  Notification,
-  busy: () => busy || voice,
-  beforeRestart: () => stop(),
-  progress: (text) => {
-    tray?.setToolTip(text || (voice ? listeningTip() : "Opensky"));
-    ui("updateProgress", text);
-  },
-});
-setupHandler("checkUpdates", () => updates.check());
 // Like update checks, pointer tolerance is available without a provider.
 setupHandler("pointerMode", (_, mode) => {
   if (mode !== pointerMode(mode)) throw Error("Unknown pointer tolerance.");
@@ -308,12 +295,6 @@ setupHandler("startAtLogin", (_, enabled) => {
   if (typeof enabled !== "boolean") throw Error("Choose on or off.");
   login.set(enabled);
   return login.enabled();
-});
-setupHandler("automaticUpdates", (_, enabled) => {
-  const next = { ...config, automaticUpdates: enabled === true };
-  fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
-  config = next;
-  updates.schedule(next.automaticUpdates);
 });
 function settings() {
   if (waylandOnly)
@@ -328,6 +309,8 @@ function settings() {
   return {
     version: app.getVersion(),
     packaged: app.isPackaged,
+    alpha,
+    localBar: alpha && !config.provider,
     automaticUpdates: !!config.automaticUpdates,
     provider: provider(),
     locale,
@@ -917,7 +900,9 @@ async function execute(steps, localOnly, resolveStep) {
   return result;
 }
 function configured() {
-  return Boolean(config.provider || availableKey(config, providerEnv));
+  return Boolean(
+    config.provider || (!alpha && availableKey(config, providerEnv)),
+  );
 }
 function connect() {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
@@ -1311,6 +1296,24 @@ ipcMain.on("command", async (event, input) => {
   busy = true;
   ui("busy", true);
   try {
+    // Explicit local app launches need neither a screen nor an input session.
+    if (linux && step?.action === "open" && !saved) {
+      const started = performance.now();
+      validate([step]);
+      if (token !== epoch || reviewing()) return;
+      await openProgram(step.text);
+      if (token === epoch) {
+        shortcuts.completed(step);
+        finish(
+          "Local · " +
+            step.text +
+            " · dispatched in " +
+            Math.round(performance.now() - started) +
+            " ms",
+        );
+      }
+      return;
+    }
     // Only grant a release window to Enter already held at submission.
     // A button submit or a later keypress must use the normal input guard.
     const enterHeld = driver.enterHeld?.();
@@ -1401,7 +1404,7 @@ function cleanup() {
   clearTimeout(idleTimer);
   clearTimeout(escapeTimer);
   clearTimeout(clearMarks);
-  updates.schedule(false);
+
   driver.close?.();
   closeLabelWorker();
   live?.close();
@@ -1529,17 +1532,12 @@ else
       Menu.buildFromTemplate([
         { label: tr("Show Opensky"), click: show },
         { label: tr("Stop"), click: () => stop() },
-        {
-          label: tr("Check for Updates…"),
-          visible: !waylandOnly,
-          click: () => updates.check(),
-        },
         { type: "separator" },
         { label: tr("Quit Opensky"), click: () => app.quit() },
       ]),
     );
     tray.on("click", show);
-    if (!waylandOnly) updates.schedule(config.automaticUpdates);
+
     // macOS activates the app on its first launch. That must not reveal a
     // login start; a later Dock click still opens the bar.
     app.on("activate", () => {

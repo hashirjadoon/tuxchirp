@@ -672,7 +672,7 @@ function closeSettings() {
   generation++;
   $("settings").hidden = true;
   $("command").hidden = false;
-  $("identity").hidden = !prefs?.onboarded;
+  $("identity").hidden = !prefs?.onboarded && !prefs?.localBar;
   $("key").value = "";
   resizeBar();
   input.focus();
@@ -700,7 +700,7 @@ async function openSettings(saved, reconnect = false) {
   $("loginError").textContent = prefs.startAtLoginError || "";
   $("pointerMode").value = prefs.pointerMode;
   $("appVersion").textContent = "Opensky " + prefs.version;
-  $("updateRow").hidden = !prefs.packaged;
+  $("updateRow").hidden = true;
   $("automaticUpdates").checked = prefs.automaticUpdates;
   $("provider").value = prefs.provider;
   $("localVoice").checked = !!prefs.localVoice;
@@ -812,6 +812,12 @@ sky
       $("identity").hidden = false;
       $("activeModel").textContent = tr("Wayland · Local commands only");
       input.placeholder = "label Hello";
+      return;
+    }
+    if (saved.localBar) {
+      $("identity").hidden = false;
+      $("activeModel").textContent = "Local commands";
+      input.placeholder = "Open calculator…";
       return;
     }
     if (!saved.onboarded) {
