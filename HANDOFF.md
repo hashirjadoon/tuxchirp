@@ -1,0 +1,4 @@
+# Fedora prototype • 16 December 2026
+1. Read START-HERE.md and RESEARCH.md. Both supplied SHA256 values match. Fedora 44, GNOME 50 Wayland, 15 GiB RAM, Intel Meteor Lake-P, PipeWire 1.6.12, Brave 1.94.117. No whisper-server, Ollama or Xvfb on PATH. No live desktop permissions exercised.
+2. Real upstream clone in fedora-assistant, branch fedora-prototype at pinned 9b9afa7e (tree verified), git apply --check then applied once in bf57266. Later upstream app changes are a headless CLI and non-GNOME typing cancellation. No CLI imported. Node 24.24.0. Lock check, npm ci --ignore-scripts, baseline npm run check 456 pass / 2 skipped after allowing loopback and nested subprocesses. All six doctor checks true. User reprioritized full Linux desktop first.
+3. npm run audit:deps found 0 advisories, 272 signatures verified and 49 attestations. Local checkpoint before repository synchronization.

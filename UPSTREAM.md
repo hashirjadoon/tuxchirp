@@ -1,0 +1,6 @@
+# Source and distribution review
+Derived from [Opensky](https://github.com/saadkamal/opensky/commit/9b9afa7e4132431a43a07d03376a56202956f6af), tree 6c270b4c048bdafe8e3d412ab862b59cb13bd3ac. The kit patch SHA256 090a1f878f99e580884e2581d0ba6ddf37d1d4e7c879f649dd66d79dc516514a was applied once. No snapshot history was imported. Upstream main at 2ad949d adds CLI code and signal forwarding for non-GNOME typing. These changes are outside this build.
+
+Keep the complete [MIT notice](LICENSE) in source and packages. No additional tracked license or notice files found. This independent local alpha has no upstream endorsement. Before redistribution review upstream names, artwork, demo footage, OCR data, Electron/Chromium notices, transitive dependency terms and provider terms. No speech or planner weights included. Users must check the terms of their own models.
+
+Runtime lockfile declarations include MIT (ws, electron-updater, Koffi, English data package), BSD-2-Clause (tesseract-wasm), Apache-2.0 (comlink), BlueOak-1.0.0 (sax, graceful-fs) and Python-2.0 (argparse). Package declarations do not resolve underlying training data or media rights. Preserve third-party notices. Local testing only.

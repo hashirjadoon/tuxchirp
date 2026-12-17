@@ -26,3 +26,6 @@ Use Node.js 24 and npm. On reviewed code, run `node scripts/check-lockfile.js` t
 - For docs, verify links and examples. Run live provider, microphone, screen sharing or real input tests only with explicit consent.
 
 Report the user-visible result, tests run, untested platforms and remaining risks. Leave publishing, access changes, signing and merging to the maintainer unless explicitly authorized. The human submitting a change is responsible for reviewing every line.
+
+## Linux alpha
+Use Node 24 and the checks above. Run `node scripts/fedora-doctor.js` for metadata, `npm start` for the bar and `npm start -- . --stop` for emergency stop. Keep local commands independent of provider setup. Use synthetic fixtures and explicit consent for GNOME or microphone tests. Update HANDOFF.md at milestones. No paid calls, publishing, signing or deployment.
