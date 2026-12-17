@@ -81,6 +81,7 @@ function approve(
         : step.text;
   const action = tr(
     {
+      fixture: "Copy sample PDF",
       click: "Click",
       double_click: "Double-click",
       right_click: "Right-click",
@@ -195,12 +196,18 @@ function approve(
           picture,
           marker,
           shortcut: "",
-          title: tr("Review this action"),
+          title:
+            step.action === "fixture"
+              ? "Local preview"
+              : tr("Review this action"),
           cancel: tr("Cancel"),
-          allow: tr("Allow once"),
-          note: globalKeys
-            ? tr("Check the active app before continuing. Esc cancels.")
-            : tr("Check the active app before continuing."),
+          allow: step.action === "fixture" ? "Confirm copy" : tr("Allow once"),
+          note:
+            step.action === "fixture"
+              ? "Correct the destination in the bar or click Confirm copy."
+              : globalKeys
+                ? tr("Check the active app before continuing. Esc cancels.")
+                : tr("Check the active app before continuing."),
         });
       })
       .catch(cancel);

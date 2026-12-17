@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("sky", {
   send: (name, ...args) => {
     if (
       [
+        "editing",
         "holdEnd",
         "micFailed",
         "resize",
@@ -28,8 +29,6 @@ contextBridge.exposeInMainWorld("sky", {
         "voice",
         "save",
         "settings",
-        "checkUpdates",
-        "automaticUpdates",
         "startAtLogin",
         "pointerMode",
         "account",

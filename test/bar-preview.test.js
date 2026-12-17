@@ -103,6 +103,9 @@ function loadBar(options = {}) {
   }
   const sandbox = {
     document,
+    window: { addEventListener() {} },
+    setTimeout,
+    clearTimeout,
     ResizeObserver: class {
       observe() {}
     },
@@ -134,7 +137,13 @@ function loadBar(options = {}) {
     "utf8",
   );
   vm.runInNewContext(source, sandbox, { filename: "bar.js" });
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, "../app/hold.js"), "utf8"),
+    sandbox,
+    { filename: "hold.js" },
+  );
   return {
+    sandbox,
     elements,
     sent,
     ui: (name, data) => emit(name, data),
@@ -271,4 +280,31 @@ test("a second press while voice connects opens no extra microphone", async () =
   assert.deepEqual(sent, []);
   await ui("reset");
   assert.equal(stopped, 1);
+});
+test("release during delayed microphone permission closes the late stream", async () => {
+  const started = Promise.withResolvers(),
+    permission = Promise.withResolvers();
+  let stopped = 0;
+  const { sandbox, sent } = loadBar({
+    invoke: async () => true,
+    getUserMedia: () => {
+      started.resolve();
+      return permission.promise;
+    },
+  });
+  const connecting = sandbox.holdStart();
+  await started.promise;
+  sandbox.holdEnd();
+  permission.resolve({
+    getTracks: () => [
+      {
+        stop() {
+          stopped++;
+        },
+      },
+    ],
+  });
+  await connecting;
+  assert.equal(stopped, 1);
+  assert.equal(sent.filter(([k]) => k === "holdEnd").length, 1);
 });

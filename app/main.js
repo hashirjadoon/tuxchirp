@@ -497,7 +497,20 @@ function clearOverlay() {
   }
 }
 let held;
-function cancel() {
+const demo =
+  alpha && !waylandOnly
+    ? new (require("./demo-copy").CopyDemo)(status, (proposal) =>
+        approve(proposal, tr, { globalKeys: false }),
+      )
+    : null;
+function runDemo(text, speechMs) {
+  const previous = demo.context;
+  stop();
+  demo.context = previous;
+  return demo.run(text, speechMs);
+}
+function cancel(keepPreview = false) {
+  demo?.cancel(keepPreview === true);
   if (held) {
     held.abort();
     held = null;
@@ -1074,7 +1087,7 @@ ipcMain.on("resize", (event, height, settings) => {
   showingSettings = settings;
   position(height);
 });
-ipcMain.on("stop", () => stop());
+ipcMain.on("stop", () => stop(alpha ? "Stopped" : ""));
 ipcMain.on("quit", (event) => {
   if (event.sender === bar?.webContents) app.quit();
 });
@@ -1282,10 +1295,18 @@ async function waitInputRelease(token) {
 const fromBar = (e) =>
   e.sender === bar?.webContents && e.senderFrame === bar.webContents.mainFrame;
 if (alpha && !waylandOnly) {
+  ipcMain.on("editing", (e) => {
+    if (!fromBar(e)) return;
+    if (held) stop("Stopped");
+    if (demo.job) {
+      demo.cancel(true);
+      status("Editing · previous approval cancelled");
+    }
+  });
   const push = require("./push");
   ipcMain.handle("holdStart", async (e) => {
     if (!fromBar(e) || !bar.isFocused() || voice) return false;
-    cancel();
+    cancel(true);
     driver.close?.();
     live?.close();
     live = null;
@@ -1324,6 +1345,8 @@ if (alpha && !waylandOnly) {
       if (job !== held) return;
       held = null;
       if (!bar.isFocused() || /^stop[.!]?$/i.test(text)) return stop("Stopped");
+      if (demo.handles(text))
+        return runDemo(text, Math.round(performance.now() - start));
       const step = shortcuts.match(text, config.language);
       if (["open", "label", "scroll"].includes(step?.action))
         return dispatch(e, text);
@@ -1348,6 +1371,7 @@ async function dispatch(event, input) {
   if (alpha && /^stop$/i.test(input.trim())) return stop("Stopped");
   if (!input.trim()) return;
   if (waylandOnly) return waylandCommand(event, input);
+  if (demo?.handles(input)) return runDemo(input);
   const command = numberCommand(input, numbers.active, config.language);
   if (command === undefined) numbers.clear();
   const step =
@@ -1467,6 +1491,8 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  demo?.close();
+  held?.abort();
   numbers.clear();
   guard.reset();
   epoch++;
@@ -1569,6 +1595,10 @@ else
       ...(mac ? { type: "panel" } : type),
     });
     visibility = new Visibility(bar);
+    if (demo)
+      bar.on("blur", () => {
+        if (demo.job || demo.context || held) stop("Stopped");
+      });
     if (waylandOnly)
       bar.on("blur", () => {
         previous = undefined;

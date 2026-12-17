@@ -18,6 +18,7 @@ const programs = {
   textedit: ["TextEdit", "notepad.exe"],
   notepad: ["TextEdit", "notepad.exe"],
 };
+if (process.platform === "linux") programs.brave = ["", ""];
 const appNames = [...Object.keys(programs), ...folders];
 if (process.platform === "win32") appNames.push(...windowsApps);
 // Names models often use for the same programs.

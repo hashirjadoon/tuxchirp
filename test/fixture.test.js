@@ -122,3 +122,31 @@ test("text planner sends only prompt to loopback, rejects remote metadata and ma
   job.abort();
   await assert.rejects(late);
 });
+const { CopyDemo } = require("../app/demo-copy");
+test("stale review cannot commit after an edit or Stop", async (t) => {
+  const reviews = [],
+    messages = [];
+  const d = new CopyDemo(
+    (x) => messages.push(x),
+    () => {
+      const r = Promise.withResolvers();
+      reviews.push(r);
+      return r.promise;
+    },
+  );
+  t.after(() => d.close());
+  const a = d.run(cmd);
+  d.cancel(true);
+  const b = d.run("Actually, Statistics");
+  reviews[0].resolve(true);
+  await a;
+  assert.deepEqual(fs.readdirSync(d.fixture.dir("Calculus")), []);
+  reviews[1].resolve(true);
+  await b;
+  assert.match(messages.at(-1), /Done.*Statistics/);
+  const c = d.run(cmd);
+  d.cancel();
+  reviews[2].resolve(true);
+  await c;
+  assert.deepEqual(fs.readdirSync(d.fixture.dir("Calculus")), []);
+});

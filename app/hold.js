@@ -21,7 +21,10 @@ async function holdStart() {
   hold.setAttribute("aria-pressed", "true");
   r.timer = setTimeout(abortHold, 15000);
   try {
-    if (!(await sky.invoke("holdStart")) || recording !== r) return;
+    if (!(await sky.invoke("holdStart")) || recording !== r) {
+      if (recording === r) discard();
+      return;
+    }
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,

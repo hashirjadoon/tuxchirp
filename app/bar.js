@@ -120,6 +120,7 @@ function fail(e) {
   );
 }
 input.oninput = () => {
+  if (prefs?.alpha) sky.send("editing");
   refresh();
   if (!prefs?.wayland && input.value.length === 1 && $("settings").hidden)
     sky.send("warm");

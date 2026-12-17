@@ -83,6 +83,7 @@ const apps = {
   files: ["xdg-open", homedir()],
   browser: ["xdg-open", "https://www.google.com"],
   mail: ["xdg-email"],
+  brave: ["brave-browser"],
   calculator: ["gnome-calculator"],
   calendar: ["gnome-calendar"],
   notes: ["obsidian"],
