@@ -481,13 +481,16 @@ class Desktop:
 
     def move(self, message):
         x, y = message["x"], message["y"]
+        # Mutter maps absolute motion from stream pixels to logical space.
+        # Keep the confirmation target logical, including the display origin.
+        caps = self.sample.get_caps().get_structure(0)
         self.target = (x, y)
         self.notify(
             "NotifyPointerMotionAbsolute",
             "(oa{sv}udd)",
             self.node,
-            float(x - self.origin[0]),
-            float(y - self.origin[1]),
+            (x - self.origin[0]) * caps.get_value("width") / self.size[0],
+            (y - self.origin[1]) * caps.get_value("height") / self.size[1],
         )
         self.requested = time.monotonic()
 
@@ -511,7 +514,12 @@ class Desktop:
                 done()
                 return False
             if time.monotonic() >= deadline:
-                fail("Paused. GNOME could not confirm the pointer position.")
+                if self.cursor is None:
+                    fail("Paused. No cursor metadata from PipeWire.")
+                elif self.observed <= self.requested:
+                    fail("Paused. No fresh cursor update after movement.")
+                else:
+                    fail("Paused. GNOME reported a different pointer position.")
                 return False
             return True
 

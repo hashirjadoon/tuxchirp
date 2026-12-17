@@ -18,6 +18,8 @@ class PointerTest(unittest.TestCase):
         d.observed = 1
         d.origin = (0, 0)
         d.size = (800, 600)
+        d.sample = Mock()
+        d.sample.get_caps().get_structure().get_value.side_effect = {"width":800,"height":600}.get
         d.node = 1
         d.stopping = False
         d.notify = Mock()
@@ -37,6 +39,14 @@ class PointerTest(unittest.TestCase):
         meta = None if x is None else Mock(x=x, y=100)
         portal["GstVideo"].buffer_get_video_region_of_interest_meta_id.return_value = meta
         self.desktop.update(frame, when)
+
+    def test_fractional(self):
+        d = self.desktop
+        d.origin = (80, -20)
+        d.sample.get_caps().get_structure().get_value.side_effect = {"width":1000,"height":750}.get
+        d.move(self.request)
+        self.assertEqual(d.notify.call_args.args[-2:], (300.0, 150.0))
+        self.assertEqual(d.target, (320, 100))
 
     def test_delayed(self):
         self.sample(320, 1.99)
