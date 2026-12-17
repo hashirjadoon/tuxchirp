@@ -1,7 +1,8 @@
 const { Fixture, parse, plan, reserved } = require("./fixture");
 const { localModel, endpoint } = require("./local-services");
 class CopyDemo {
-  constructor(status, review) {
+  constructor(status, review, request = fetch) {
+    this.request = request;
     this.status = status;
     this.review = review;
   }
@@ -23,7 +24,13 @@ class CopyDemo {
     this.cancel();
     const job = (this.job = new AbortController());
     const { signal } = job;
-    const start = performance.now();
+    const routeStats = {
+      ...(previous?.routeStats ?? { speech: 0, ms: 0, planner: 0 }),
+    };
+    if (speechMs !== undefined) {
+      routeStats.speech++;
+      routeStats.ms += speechMs;
+    }
     const text = input.trim();
     const speech =
       speechMs === undefined ? "Typed" : "Whisper · " + speechMs + " ms";
@@ -49,6 +56,8 @@ class CopyDemo {
         );
       }
       const f = (this.fixture ??= new Fixture());
+      if (/^demo status$/i.test(text))
+        return this.status("Sample folders · " + f.counts() + "\n" + f.root);
       const pick = /^demo pick ([12]) (Calculus|Statistics)$/i.exec(text);
       const ask = /^demo ask (.+)$/i.exec(text);
       const phrase = ask?.[1] || text;
@@ -64,7 +73,10 @@ class CopyDemo {
         this.status(
           "Planning locally · " + this.model + " · command text only",
         );
-        const to = await plan(phrase, this.model, signal);
+        const to = await plan(phrase, this.model, signal, (url, opts) => {
+          if (url.endsWith("/generate")) routeStats.planner++;
+          return this.request(url, opts);
+        });
         signal.throwIfAborted();
         route = "Ollama " + this.model + " · text only";
         p = f.propose(to);
@@ -72,7 +84,13 @@ class CopyDemo {
         return this.status(
           "Demo · Try “Copy latest PDF to Calculus”, “Actually, Statistics” or Stop.",
         );
-      this.context = p;
+      this.context = { ...p, routeStats };
+      const calls =
+        routeStats.planner +
+        " planner · " +
+        routeStats.speech +
+        " speech" +
+        (routeStats.speech ? " (" + routeStats.ms + " ms)" : "");
       const state = previous ? "Changed" : "Preview";
       const details =
         "Inbox/" +
@@ -83,8 +101,11 @@ class CopyDemo {
         speech +
         " · " +
         route +
-        "\nLocal copy · no screen or cloud";
+        "\n" +
+        calls +
+        "\nLocal copy · no screen shared";
       this.status(state + " · " + details);
+      const reviewStart = performance.now();
       const allowed = await this.review({
         step: { action: "fixture", text: details },
         signal,
@@ -93,25 +114,31 @@ class CopyDemo {
       if (!allowed) return this.status("Stopped · no copy");
       const approved = performance.now();
       const name = f.confirm(p.id);
+      const elapsed = performance.now() - approved;
       this.status(
         "Done · verified " +
           name +
           " → " +
           p.to +
+          "\n" +
+          f.counts() +
+          "\n" +
+          calls +
           " · " +
-          (performance.now() - approved).toFixed(1) +
+          elapsed.toFixed(1) +
           " ms copy · " +
-          route +
-          " · " +
-          speech,
+          Math.round(approved - reviewStart) +
+          " ms review",
       );
     } catch (error) {
       if (!signal.aborted)
         this.status(
-          error.message.startsWith("Tie.") ||
-            error.message.startsWith("No regular")
-            ? error.message
-            : "Could not verify this request. Check the model or use demo reset.",
+          error.code === "EEXIST"
+            ? "Already exists · no overwrite. Use demo reset."
+            : error.message.startsWith("Tie.") ||
+                error.message.startsWith("No regular")
+              ? error.message
+              : "Could not verify this request. Check the model or use demo reset.",
         );
     } finally {
       if (this.job === job) {

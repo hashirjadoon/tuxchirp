@@ -1355,7 +1355,7 @@ if (alpha && !waylandOnly) {
         return runDemo(text, Math.round(performance.now() - start));
       const step = shortcuts.match(text, config.language);
       if (["open", "label", "scroll"].includes(step?.action))
-        return dispatch(e, text);
+        return dispatch(e, text, Math.round(performance.now() - start));
       finish(
         "Whisper · " +
           Math.round(performance.now() - start) +
@@ -1371,7 +1371,7 @@ if (alpha && !waylandOnly) {
   });
 }
 ipcMain.on("command", (e, input) => dispatch(e, input));
-async function dispatch(event, input) {
+async function dispatch(event, input, speechMs) {
   if (alpha && !fromBar(event)) return;
   if (held) stop();
   if (alpha && /^stop$/i.test(input.trim())) return stop("Stopped");
@@ -1411,7 +1411,8 @@ async function dispatch(event, input) {
             step.text +
             " · dispatched in " +
             Math.round(performance.now() - started) +
-            " ms",
+            " ms" +
+            (speechMs === undefined ? "" : " · Whisper " + speechMs + " ms"),
         );
       }
       return;

@@ -150,3 +150,73 @@ test("stale review cannot commit after an edit or Stop", async (t) => {
   await c;
   assert.deepEqual(fs.readdirSync(d.fixture.dir("Calculus")), []);
 });
+test("corrected receipt retains prior planner and speech activity and verifies both folder counts", async (t) => {
+  const messages = [],
+    reviews = [];
+  const d = new CopyDemo(
+    (x) => messages.push(x),
+    () => {
+      const r = Promise.withResolvers();
+      reviews.push(r);
+      return r.promise;
+    },
+    async (url) =>
+      Response.json(
+        url.endsWith("/show")
+          ? { capabilities: ["completion"] }
+          : {
+              response: JSON.stringify({
+                action: "copy_latest_pdf",
+                to: "Calculus",
+              }),
+            },
+      ),
+  );
+  t.after(() => d.close());
+  await d.run("demo model test");
+  const first = d.run("demo ask put latest PDF in math");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reviews.length, 1);
+  const second = d.run("Actually, Statistics", 312);
+  reviews[0].resolve(true);
+  reviews[1].resolve(true);
+  await Promise.all([first, second]);
+  assert.match(messages.at(-1), /Calculus 0 · Statistics 1/);
+  assert.match(messages.at(-1), /1 planner/);
+  assert.match(messages.at(-1), /1 speech/);
+  assert.match(messages.at(-1), /312 ms/);
+});
+test("late planner after Stop cannot open a review and errors stay private", async (t) => {
+  const response = Promise.withResolvers(),
+    messages = [];
+  let reviews = 0;
+  const d = new CopyDemo(
+    (x) => messages.push(x),
+    () => {
+      reviews++;
+      return true;
+    },
+    async (url) =>
+      url.endsWith("/show")
+        ? Response.json({ capabilities: ["completion"] })
+        : response.promise,
+  );
+  t.after(() => d.close());
+  await d.run("demo model test");
+  const pending = d.run("demo ask put latest PDF in math");
+  await new Promise((resolve) => setImmediate(resolve));
+  d.cancel();
+  response.resolve(
+    Response.json({
+      response: '{"action":"copy_latest_pdf","to":"Statistics"}',
+    }),
+  );
+  await pending;
+  assert.equal(reviews, 0);
+  assert.deepEqual(fs.readdirSync(d.fixture.dir("Statistics")), []);
+  d.request = async () => {
+    throw Error("secret-marker");
+  };
+  await d.run("demo ask put latest PDF in math");
+  assert.doesNotMatch(messages.join(" "), /secret-marker/);
+});

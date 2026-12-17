@@ -147,6 +147,11 @@ class Fixture {
     );
     return pathOf(fd);
   }
+  counts() {
+    return folders
+      .map((name) => name + " " + fs.readdirSync(this.dir(name)).length)
+      .join(" · ");
+  }
   latest(selection) {
     const inbox = this.dir("Inbox");
     const files = [];
@@ -191,7 +196,10 @@ class Fixture {
     check(folders.includes(to));
     this.dir(to);
     const item = this.latest(selection);
-    check(!previous || item.key === previous.key);
+    check(
+      !previous ||
+        (item.key === previous.key && performance.now() < previous.expires),
+    );
     return (this.pending = Object.freeze({
       ...item,
       to,

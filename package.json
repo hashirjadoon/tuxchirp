@@ -32,7 +32,8 @@
     "test:input": "node scripts/start.js scripts/check-input.js",
     "voice": "node scripts/local-voice.js --bar",
     "whisper": "node scripts/local-voice.js",
-    "test:voice": "node scripts/local-voice.js --check"
+    "test:voice": "node scripts/local-voice.js --check",
+    "quit": "node scripts/start.js . --quit"
   },
   "build": {
     "appId": "dev.voicekit.linux.alpha",
